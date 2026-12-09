@@ -30,13 +30,13 @@ NNS.meboot(
 )
 }
 \arguments{
-\item{x}{vector of data.}
+\item{x}{vector of data or a one-column data frame.}
 
 \item{reps}{numeric; number of replicates to generate.}
 
-\item{rho}{numeric [-1,1] (vectorized); A \code{rho} must be provided, otherwise a blank list will be returned.  The dependence target is applied to each individual \code{replicate} (every replicate is mixed to the requested dependence with the original series); it is \strong{not} applied to the \code{ensemble}.  See \code{Note}.}
+\item{rho}{numeric [-1,1] (vectorized); Supply \code{rho}, \code{target_drift} or \code{target_drift_scale} to generate scenarios. With none supplied, or with an explicitly supplied \code{NULL} scenario argument, the result is an empty list.  The dependence target is applied to each individual \code{replicate} (every replicate is mixed to the requested dependence with the original series); it is \strong{not} applied to the \code{ensemble}.  See \code{Note}.}
 
-\item{type}{options("spearman", "pearson", "NNScor", "NNSdep"); \code{type = "spearman"}(default) dependence metric desired.}
+\item{type}{options("spearman", "pearson", "NNScor", "NNSdep"); \code{type = "spearman"}(default) dependence metric desired. \code{"NNScor"} targets the signed correlation from \link{NNS.dep} and \code{"NNSdep"} its unsigned dependence. Unrecognised strings also use signed correlation.}
 
 \item{drift}{logical; \code{drift = TRUE} (default) preserves the drift of the original series.  \code{drift = FALSE} removes it: replicates are a flat baseline at \code{mean(x)} plus the resampled residuals.}
 
@@ -46,52 +46,49 @@ NNS.meboot(
 
 \item{trim}{numeric [0,1]; The mean trimming proportion, defaults to \code{trim = 0.1}.}
 
-\item{xmin}{numeric; the lower limit for the left tail.}
+\item{xmin}{numeric; optional lower limit on reconstructed levels before rounding.}
 
-\item{xmax}{numeric; the upper limit for the right tail.}
+\item{xmax}{numeric; optional upper limit on reconstructed levels before rounding.}
 
-\item{reachbnd}{logical; If \code{TRUE} potentially reached bounds (xmin = smallest value - trimmed mean and
-xmax = largest value + trimmed mean) are given when the random draw happens to be equal to 0 and 1, respectively.}
+\item{reachbnd}{logical; If \code{TRUE}, the residual tails reach the endpoints reported in \code{xmin} and \code{xmax} at probabilities 0 and 1. If \code{FALSE}, each tail is shifted to its desired interval mean.}
 
 \item{expand.sd}{logical; If \code{TRUE} the standard deviation in the ensemble is expanded. See \code{expand.sd} in \code{meboot::meboot}.  The expansion toward \code{sd(x)} is skipped when \code{drift = FALSE}, \code{target_drift} or \code{target_drift_scale} replaces the original drift, since \code{sd(x)} includes that drift.  A target equal to the original drift up to rounding (relative tolerance \code{sqrt(.Machine$double.eps)}, plus an allowance for rounding in the slope fit that grows with \code{max(abs(x))}) keeps the original reconstruction.}
 
 \item{force.clt}{logical; If \code{TRUE} the replicate means are assigned an iid normal-reference scale: the replicate means are spread as a normal sample centred on \code{mean(x)} with standard deviation \code{sd(x) / sqrt(n)}, the standard error of the mean of the \code{n} observations, whatever the number of \code{reps}.  See \code{force.clt} in \code{meboot::meboot}, whose code divides by the number of replicates instead (its comment says \code{n}).  When \code{drift = FALSE}, \code{target_drift} or \code{target_drift_scale} replaces the original drift, the replicate means are centred and spread using the new baseline plus the original residuals instead of \code{x}.}
 
-\item{scl.adjustment}{logical; If \code{TRUE} scale adjustment is performed to ensure that the population variance of the resampled residuals equals the variance of the detrended data.}
+\item{scl.adjustment}{logical; If \code{TRUE} the scale factor matches the population variance of a raw residual draw to the sample variance of the detrended data. Dependence targeting, SD expansion and forcing path means can change the variance pooled across paths.}
 
 \item{sym}{logical; If \code{TRUE} an adjustment is performed to ensure that the ME density is symmetric.}
 
-\item{elaps}{logical; If \code{TRUE} elapsed time during computations is displayed.}
+\item{elaps}{Unused.}
 
 \item{digits}{integer; 6 (default) number of digits to round output to.}
 
-\item{colsubj}{numeric; the column in \code{x} that contains the individual index. It is ignored if the input data \code{x} is not a \code{pdata.frame} object.}
+\item{colsubj}{Unused. May be omitted.}
 
-\item{coldata}{numeric; the column in \code{x} that contains the data of the variable to create the ensemble. It is ignored if the input data \code{x} is not a \code{pdata.frame} object.}
+\item{coldata}{Unused. May be omitted.}
 
-\item{coltimes}{numeric; an optional argument indicating the column that contains the times at which the observations for each individual are observed. It is ignored if the input data \code{x}
-is not a \code{pdata.frame} object.}
+\item{coltimes}{Unused. May be omitted.}
 
 \item{...}{possible argument \code{fiv} to be passed to \code{expand.sd}.}
 
 \item{expand.residual.sd}{logical; \code{TRUE} (default) retains the residual-space SD expansion before trend reconstruction. Set to \code{FALSE} to leave the generated residual scales unexpanded; this is separate from the later level-space \code{expand.sd} switch.}
 }
 \value{
-Returns the following row names in a matrix:
+Returns a list matrix with one column per scenario and the following named rows. For example, \code{boots["replicates", 1][[1]]} extracts the replicate matrix for the first scenario.
 \itemize{
-  \item{x} original data provided as input.
+  \item{x} input vector, or the extracted column for a one-column data frame.
 \item{replicates} maximum entropy bootstrap replicates.
 \item{ensemble} average observation over all replicates.  Being a per-observation mean it is a central summary, not a single series carrying the target dependence; a rank or linear correlation taken directly on the \code{ensemble} tends to read higher than \code{rho} (averaging amplifies the shared order), so assess \code{rho} on the \code{replicates}.
 \item{xx} sorted order stats (xx[1] is minimum value).
 \item{z} class intervals limits.
 \item{dv} deviations of consecutive data values.
 \item{dvtrim} trimmed mean of dv.
-\item{xmin} data minimum for ensemble=xx[1]-dvtrim.
-\item{xmax} data x maximum for ensemble=xx[n]+dvtrim.
+\item{xmin} left residual tail endpoint before any recentering, \code{xx[1] - dvtrim}.
+\item{xmax} right residual tail endpoint before any recentering, \code{xx[n] + dvtrim}.
 \item{desintxb} desired interval means.
 \item{ordxx} ordered x values.
 \item{kappa} scale adjustment to the variance of ME density.
-\item{elaps} elapsed time.
 }
 }
 \description{

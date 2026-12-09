@@ -3,11 +3,11 @@
 #' Normalizes a matrix of variables based on nonlinear scaling normalization method.
 #'
 #' @param X a numeric matrix or data frame, or a list.
-#' @param linear logical; \code{FALSE} (default) performs the nonlinear scaling normalization (each variable's mean-ratio scale is weighted by its correlation / \link{NNS.dep} dependence with the other variables).  \code{TRUE} performs a linear scaling normalization, resulting in equal means for all variables.  Both scale by ratios of means, so they assume variables with positive means; a zero mean is replaced by 1e-10 (giving extreme scale factors).
+#' @param linear logical; \code{FALSE} (default) performs the nonlinear scaling normalization (each variable's mean-ratio scale is weighted by its correlation / \link{NNS.dep} dependence with the other variables).  \code{TRUE} performs a linear scaling normalization, resulting in equal means for all variables.  Lists of unequal lengths use linear scaling. Both scale by ratios of means, so they assume variables with positive means; a zero mean is replaced by 1e-10 (giving extreme scale factors).
 #' @param chart.type  options: ("l", "b"); \code{NULL} (default).  Set \code{(chart.type = "l")} for line,
 #' \code{(chart.type = "b")} for boxplot.
 #' @param location Sets the legend location within the plot, per the \code{x} and \code{y} co-ordinates used in base graphics \link{legend}.
-#' @return Returns a \link{data.frame} of normalized values.
+#' @return A matrix of normalized values, or a list of normalized vectors for list inputs of unequal lengths.
 #' @note Unequal vectors provided in a list will only generate \code{linear=TRUE} normalized values.
 #' @author Fred Viole, OVVO Financial Systems
 #' @references Viole, F. and Nawrocki, D. (2013) "Nonlinear Nonparametric Statistics: Using Partial Moments" (ISBN: 1490523995, 2nd edition: \url{https://ovvo-financial.github.io/NNS/book/})
@@ -34,15 +34,12 @@ NNS.norm <- function(X,
                      chart.type = NULL,
                      location = "topleft"){
   
-  if(anyNA(X)) stop("You have some missing values, please address.")
-  
-  if(any(class(X)%in%c("tbl","data.table"))) X <- as.data.frame(X)
+  X <- .nns_normalization_input(X)
 
   if(any(class(X)%in%"list")){
     if(length(unique(sapply(X, length))) > 1) linear <- TRUE
     m <- sapply(X, mean)
   } else {
-    X <- apply(X, 2, unlist)
     m <- colMeans(X)
   }
 

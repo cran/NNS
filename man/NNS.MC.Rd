@@ -21,7 +21,7 @@ NNS.MC(
 )
 }
 \arguments{
-\item{x}{vector of data.}
+\item{x}{vector of data or a one-column data frame.}
 
 \item{reps}{numeric; number of replicates to generate for each \code{rho} value, \code{30} default.  The defaults give 201 \code{rho} values and 6030 replicates.}
 
@@ -33,7 +33,7 @@ NNS.MC(
 
 \item{exp}{positive finite numeric; \code{1} default will exponentially weight maximum rho value if \code{exp > 1}.  Shrinks values towards \code{upper_rho}, keeping them within \code{[lower_rho, upper_rho]}.}
 
-\item{type}{options("spearman", "pearson", "NNScor", "NNSdep"); \code{type = "spearman"}(default) dependence metric desired.}
+\item{type}{options("spearman", "pearson", "NNScor", "NNSdep"); \code{type = "spearman"}(default) dependence metric desired. \code{"NNScor"} targets the signed correlation from \link{NNS.dep} and \code{"NNSdep"} its unsigned dependence. Unrecognised strings also use signed correlation.}
 
 \item{drift}{logical; \code{drift = TRUE} (default) preserves the drift of the original series.}
 
@@ -41,9 +41,9 @@ NNS.MC(
 
 \item{target_drift_scale}{numerical; instead of calculating a \code{target_drift}, provide a scalar to the existing drift when \code{drift = TRUE}.}
 
-\item{xmin}{numeric; the lower limit for the left tail.}
+\item{xmin}{numeric; optional lower limit on reconstructed levels before rounding.}
 
-\item{xmax}{numeric; the upper limit for the right tail.}
+\item{xmax}{numeric; optional upper limit on reconstructed levels before rounding.}
 
 \item{...}{possible additional arguments to be passed to \link{NNS.meboot}.}
 }

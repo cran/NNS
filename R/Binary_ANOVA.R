@@ -20,9 +20,11 @@ NNS.ANOVA.bin <- function(control, treatment,
     if(medians) {
       mean.of.means <- median(c(control, treatment))
     } else if (isTRUE(constant.1 == constant.2)) {
-      # Multiplication/division in a weighted mean can move a shared constant
-      # by one ULP, spuriously turning its zero deviation area into a step.
       mean.of.means <- constant.1
+    } else if (isTRUE(mean(control) == mean(treatment))) {
+      # The weighted mean of two equal means can round one ULP away from them,
+      # spuriously turning a constant group's zero deviation area into a step.
+      mean.of.means <- mean(control)
     } else {
       mean.of.means <- (length(control) * mean(control) + length(treatment) * mean(treatment)) /
         (length(control) + length(treatment))
@@ -143,10 +145,12 @@ NNS.ANOVA.bin <- function(control, treatment,
     tails <- match.arg(tails, c("both", "left", "right"))
     
     # Bootstrap both groups
-    control_boot <- matrix(sample(control, size = n_boot * length(control), replace = TRUE), 
-                           nrow = length(control))
-    treatment_boot <- matrix(sample(treatment, size = n_boot * length(treatment), replace = TRUE), 
-                             nrow = length(treatment))
+    bootstrap <- function(x) {
+      n <- length(x)
+      matrix(x[sample.int(n, n_boot * n, replace = TRUE)], nrow = n)
+    }
+    control_boot <- bootstrap(control)
+    treatment_boot <- bootstrap(treatment)
     
     if(medians) {
       control_stats <- apply(control_boot, 2, median)

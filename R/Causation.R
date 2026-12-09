@@ -9,8 +9,8 @@
 #' @param plot logical; \code{FALSE} (default) Plots both lagged pairs on the copula scale with their indices.
 #' @param p.value logical; \code{FALSE} (default) If \code{TRUE}, runs a permutation test of the signed statistic \code{C(x--->y) - C(y--->x)}.
 #' @param nperm integer; number of permutations to use when \code{p.value = TRUE}. Default 100.
-#' @param permute one of "auto" (default), "y", "x", "both" or "shift"; how the null distribution is built.  \code{"shift"} circularly shifts \code{y} by random distinct offsets at least \code{max(tau + 1, n / 10)} steps from alignment, so the within-series ordering is retained, up to the wraparound boundary, while cross-series alignment changes. This does not condition on the effect's own past.  When at most \code{nperm} offsets are admissible, each is used once and the reported \code{nperm} is their number.  \code{"y"}, \code{"x"} and \code{"both"} shuffle the values, an independence null for cross-sections.  \code{"auto"} uses \code{"shift"} when the lag is positive (including \code{tau = "ts"}) and \code{"y"} otherwise.  The lag of \code{tau = "ts"} is resolved once on the observed series and kept for every permutation.  For a matrix \code{x} each choice applies to every pair, with column \code{i} as \code{x} and column \code{j} as \code{y}; \code{"auto"} shuffles every column for cross-sections.
-#' @param seed optional integer seed for reproducibility of the permutation test.
+#' @param permute one of "auto" (default), "y", "x", "both" or "shift"; how the null distribution is built.  \code{"shift"} circularly shifts \code{y} by random distinct offsets at least \code{max(tau + 1, n / 10)} steps from alignment, so the within-series ordering is retained, up to the wraparound boundary, while cross-series alignment changes. This does not condition on the effect's own past.  When at most \code{nperm} offsets are admissible, each is used once and the reported \code{nperm} is their number. If no offsets are admissible, the shift test stops with an error.  \code{"y"}, \code{"x"} and \code{"both"} shuffle the values, an independence null for cross-sections.  \code{"auto"} uses \code{"shift"} when the lag is positive (including \code{tau = "ts"}) and \code{"y"} otherwise.  The lag of \code{tau = "ts"} is resolved once on the observed series and kept for every permutation.  For a matrix \code{x} each choice applies to every pair, with column \code{i} as \code{x} and column \code{j} as \code{y}; \code{"auto"} shuffles every column for cross-sections.
+#' @param seed optional integer seed for the permutation test. A call with a supplied seed preserves the caller's \code{.Random.seed}, including its absence.
 #' @param conf.int numeric; 0.95 (default) confidence level for the partial-moment based interval computed on the permutation null distribution.
 #'
 #' @return If \code{p.value = FALSE} returns a named vector \code{c("C(x--->y)", "C(y--->x)")} of directional association indices in [0, 1] that sum to 1: above 0.5 means the first lagged direction has the larger score, and 0.5 is no net direction under this diagnostic.  If \code{p.value = TRUE} returns a list with components:
@@ -30,7 +30,7 @@
 #' 
 #' \deqn{C_{x \to y} = \frac{\tilde{C}_{x \to y} + \kappa}{\tilde{C}_{x \to y} + \tilde{C}_{y \to x} + 2\kappa}, \quad C_{y \to x} = 1 - C_{x \to y},}
 #' 
-#' with a neutral pseudo-count \eqn{\kappa = 1/\sqrt{n - \tau}}, a regularization that shrinks weak directional evidence toward 0.5. It does not make the index's spread under independence constant: the spread grows with persistence. For independent pairs with n = 300 and tau = 20, the standard deviation of the index was about 0.08 for iid series, 0.14 for AR(1) series with coefficient 0.9 and 0.17 for random walks, and more than half of the persistent pairs fell more than 0.1 from 0.5. Distance from 0.5 alone is therefore not a significance criterion.  An invertible relationship (e.g. \code{y = 2 * x + 1}) has no cross-sectional direction and returns 0.5; a lag can produce unequal directional association in that case.  The index measures directional lagged association. It does not adjust for the response's own history, confounding variables, common drivers, or interventions. A common driver that reaches \code{y} later than \code{x} can favor x ---> y without a causal effect. Circular-shift inference requires a null model invariant under the allowed shifts; stationarity and preserved autocorrelation alone do not establish this. Restricted offsets and boundary wraparound make this a finite resampling diagnostic, not an exact conditional-causality test. Shuffled-value inference instead requires exchangeability. The reported interval is an interval of the permutation null, not an uncertainty interval for an identified causal parameter.
+#' with a neutral pseudo-count \eqn{\kappa = 1/\sqrt{n - \tau}}, a regularization that shrinks weak directional evidence toward 0.5. It does not make the index's spread under independence constant: the spread grows with persistence. For independent pairs with n = 300 and tau = 20, the standard deviation of the index was about 0.08 for iid series, 0.14 for AR(1) series with coefficient 0.9 and 0.17 for random walks, and more than half of the persistent pairs fell more than 0.1 from 0.5. Distance from 0.5 alone is therefore not a significance criterion.  At zero lag, \code{y = 2 * x + 1} gives identical ranks and a score of 0.5 in each direction. Invertibility alone does not identify a causal direction, and finite partitions can give unequal scores for an invertible relationship.  The index measures directional lagged association. It does not adjust for the response's own history, confounding variables, common drivers, or interventions. A common driver that reaches \code{y} later than \code{x} can favor x ---> y without a causal effect. Circular-shift inference requires a null model invariant under the allowed shifts; stationarity and preserved autocorrelation alone do not establish this. Restricted offsets and boundary wraparound make this a finite resampling diagnostic, not an exact conditional-causality test. Shuffled-value inference instead requires exchangeability. The reported interval is an interval of the permutation null, not an uncertainty interval for an identified causal parameter.
 #'
 #' @author Fred Viole, OVVO Financial Systems
 #' @references Viole, F. and Nawrocki, D. (2013) "Nonlinear Nonparametric Statistics: Using Partial Moments" (ISBN: 1490523995, 2nd edition: \url{https://ovvo-financial.github.io/NNS/book/})
@@ -65,27 +65,24 @@ NNS.caus <- function(x, y = NULL,
                      seed = NULL,
                      conf.int = 0.95){
   permute <- match.arg(permute)
-  if(!is.null(seed)) set.seed(seed)
+  if (!is.null(seed)) {
+    old_seed <- get0(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    on.exit({
+      if (!is.null(old_seed)) assign(".Random.seed", old_seed, envir = .GlobalEnv)
+      else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE))
+        rm(".Random.seed", envir = .GlobalEnv)
+    }, add = TRUE)
+    if (isTRUE(p.value)) set.seed(seed)
+  }
 
-  # Unwrap single-column data frames here as well as in the core: the
-  # permutation loop below calls sample() on x and y, which on a data frame
-  # would shuffle its one column as a single element and leave the rows in
-  # place, so every null value would equal the observed statistic.
-  if(is.data.frame(x) && ncol(x) == 1) x <- x[[1L]]
-  if(is.data.frame(y) && ncol(y) == 1) y <- y[[1L]]
-  
-  # Base causation (delegates to core)
-  cp <- NNS.caus_core(x = x, y = y,
-                      factor.2.dummy = factor.2.dummy,
-                      tau = tau,
-                      plot = plot,
-                      p.value = p.value,
-                      nperm = nperm,
-                      permute = permute,
-                      seed = seed,
-                      conf.int = conf.int)
-  
-  if (is.null(y)) return(cp)
+  pair <- .nns_causation_inputs(x, y, factor.2.dummy, tau)
+  x <- pair$x
+  y <- pair$y
+  if (is.null(y))
+    return(NNS.caus.matrix(x, tau = tau, factor.2.dummy = factor.2.dummy, plot = plot,
+                           p.value = p.value, nperm = nperm, conf.int = conf.int,
+                           seed = seed, permute = permute))
+  cp <- .nns_caus_observed(x, y, tau, plot)
   if (!isTRUE(p.value)) return(cp)
   
   # Compute observed signed statistic x -> y
@@ -94,31 +91,27 @@ NNS.caus <- function(x, y = NULL,
   # One numeric lag for the observed statistic and every permutation (#96):
   # tau = "ts" is resolved once on the observed series, so a permuted series
   # without a usable period can't fail, and the null compares like with like.
-  xv <- as.numeric(x); yv <- as.numeric(y)
-  tau_num <- if (identical(tau, "ts")) .nns_caus_ts_lag(xv, yv) else if (identical(tau, "cs")) 0L else as.integer(tau)
+  tau_num <- if (identical(tau, "ts")) .nns_caus_ts_lag(x, y) else if (identical(tau, "cs")) 0L else as.integer(tau)
   # Time series keep their own dynamics under a circular shift; cross-sections
   # are shuffled.
   if (permute == "auto") permute <- if (tau_num > 0L) "shift" else "y"
   if (permute == "shift") {
-    offsets <- .nns_caus_shift_draw(length(yv), tau_num, nperm)
+    offsets <- .nns_caus_shift_draw(length(y), tau_num, nperm)
     nperm <- length(offsets)
   }
   
   # Build null distribution via permutations
   null_vals <- numeric(nperm)
   for(b in seq_len(nperm)){
-    x_perm <- xv; y_perm <- yv
-    if(permute == "y") y_perm <- sample(yv, length(yv), replace = FALSE)
-    if(permute == "x") x_perm <- sample(xv, length(xv), replace = FALSE)
+    x_perm <- x; y_perm <- y
+    if(permute == "y") y_perm <- sample(y, length(y), replace = FALSE)
+    if(permute == "x") x_perm <- sample(x, length(x), replace = FALSE)
     if(permute == "both"){
-      x_perm <- sample(xv, length(xv), replace = FALSE)
-      y_perm <- sample(yv, length(yv), replace = FALSE)
+      x_perm <- sample(x, length(x), replace = FALSE)
+      y_perm <- sample(y, length(y), replace = FALSE)
     }
-    if(permute == "shift") y_perm <- .nns_caus_shift(yv, offsets[b])
-    cp_perm <- NNS.caus_core(x = x_perm, y = y_perm,
-                             factor.2.dummy = FALSE,
-                             tau = tau_num,
-                             plot = FALSE)
+    if(permute == "shift") y_perm <- .nns_caus_shift(y, offsets[b])
+    cp_perm <- .nns_caus_observed(x_perm, y_perm, tau_num)
     null_vals[b] <- signed_from_cp(cp_perm)
   }
   

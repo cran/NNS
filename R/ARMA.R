@@ -4,9 +4,7 @@
 #'
 #' @param variable a numeric vector.
 #' @param h integer; 1 (default) Number of periods to forecast.
-#' @param training.set numeric; \code{NULL} (default) Sets the number of variable observations
-#'
-#'  \code{(variable[1 : training.set])} to monitor performance of forecast over in-sample range.
+#' @param training.set Index of the last observation used to fit the forecast. With \code{NULL} (default), forecasts start after the full series.
 #' @param seasonal.factor logical or integer(s); \code{TRUE} (default) Automatically selects the best seasonal lag from the seasonality test, \link{NNS.seas}'s \code{best.period} without its permutation test.  For a significance-filtered lag, run \code{NNS.seas(variable, p.value = TRUE)} first and pass its \code{best.period} (or \code{periods}) here; \code{best.period} is 1 when no period is significant.  To use weighted average of all seasonal lags set to \code{(seasonal.factor = FALSE)}.  Otherwise, directly input known frequency integer lag to use, i.e. \code{(seasonal.factor = 12)} for monthly data.  Multiple frequency integers can also be used, i.e. \code{(seasonal.factor = c(12, 24, 36))}
 #' @param modulo integer(s); NULL (default) Adds the multiples of \code{modulo} on either side of each detected period (period 7 with \code{modulo = 5} gives 5 and 10).
 #' @param mod.only logical; \code{TRUE} (default) Limits the number of seasonal periods returned to the specified \code{modulo}.
@@ -22,7 +20,7 @@
 #' @param plot logical; \code{TRUE} (default) Returns the plot of all periods exhibiting seasonality and the \code{variable} level reference in upper panel.  Lower panel returns original data and forecast.
 #' @param seasonal.plot logical; \code{TRUE} (default) Adds the seasonality plot above the forecast.  Will be set to \code{FALSE} if no seasonality is detected or \code{seasonal.factor} is set to an integer value.
 #' @param pred.int numeric [0, 1]; \code{NULL} (default) Plots and returns lower and upper bands around the forecasts.  The forecast path itself is resampled with the maximum entropy bootstrap (\link{NNS.MC} over \code{rho} from -1 to 1), the bounds at each step are \link{LPM.VaR} and \link{UPM.VaR} of the replicates at probability \code{(1 - pred.int) / 2}, widened by the spread of the per-lag linear estimates; a one-point (\code{h = 1}) or constant path has no dispersion to resample, so its band is the path widened by that spread alone (zero width with a single seasonal lag); \link{NNS.ARMA.optim} gives intervals from validation errors.  The band therefore describes the dispersion of the forecast path, not the uncertainty of the outcome at each horizon: it does not widen with the horizon, and it is not calibrated to contain future values with probability \code{pred.int}.  \link{NNS.ARMA.optim} derives its interval from validation errors instead.
-#' @return Returns a vector of forecasts of length \code{(h)} if no \code{pred.int} specified.  Else, returns a \code{data.table} with the forecasts as well as the lower and upper forecast-path bands per forecast point (see \code{pred.int}).
+#' @return Returns a vector of forecasts of length \code{(h)} if no \code{pred.int} specified.  Else, returns a \code{data.frame} with the forecasts as well as the lower and upper forecast-path bands per forecast point (see \code{pred.int}).
 #' @note
 #' For monthly data series, increased accuracy may be realized from forcing seasonal factors to multiples of 12.  For example, if the best periods reported are: \{37, 47, 71, 73\}  use
 #' \code{(seasonal.factor = c(36, 48, 72))}.
@@ -72,14 +70,11 @@ NNS.ARMA <- function(variable,
   
   if(is.numeric(weights) && dynamic) stop('Numeric "weights" cannot be used with "dynamic = TRUE", which re-selects the seasonal lags at every step.  Please set "weights" to NULL or "equal", or "dynamic = FALSE"')
   
-  if(any(class(variable)%in%c("tbl","data.table"))) variable <- as.vector(unlist(variable))
+  variable <- .nns_forecast_series(variable, "variable")
   
-  if(anyNA(variable)) stop("You have some missing values, please address.")
+  .arma_check_horizon(h)
   
-  if(!is.numeric(h) || length(h) != 1L || !is.finite(h) || h < 1 || h != round(h))
-    stop("[h] must be a positive integer.")
-  
-  method <- tolower(method)
+  method <- .nns_forecast_method(method)
   if(method == "means") shrink <- FALSE
   
   oldw <- getOption("warn")
@@ -91,7 +86,6 @@ NNS.ARMA <- function(variable,
   # pure per-call overhead (NNS.ARMA.optim calls NNS.ARMA hundreds of times with
   # plot = FALSE).  Defer it to the plotting branch.
   label <- if (isTRUE(plot)) deparse(match.call()$variable) else NULL
-  variable <- as.numeric(variable)
   OV <- variable
   
   if(!is.null(training.set)){
@@ -108,6 +102,7 @@ NNS.ARMA <- function(variable,
   
   
   if(is.numeric(seasonal.factor)){
+    .arma_check_periods(seasonal.factor)
     seasonal.plot = FALSE
     M <- matrix(seasonal.factor, ncol=1)
     colnames(M) <- "Period"
@@ -201,9 +196,9 @@ NNS.ARMA <- function(variable,
       Lin.estimates <- Lin.Reg.Estimates[[1]]
     } else {
       Lin.estimates <- rowSums(do.call(cbind, Lin.Reg.Estimates))
-      # pred.int reads the per-lag estimates of the loop's last step.
-      Lin.Regression.Estimates <- vapply(unweighted, function(e) e[h], numeric(1))
     }
+    # pred.int reads the per-lag estimates of the loop's last step.
+    if (!is.null(pred.int)) Lin.Regression.Estimates <- vapply(unweighted, function(e) e[h], numeric(1))
     
     if(!negative.values) Lin.estimates <- pmax(0, Lin.estimates)
     
@@ -404,6 +399,7 @@ NNS.ARMA <- function(variable,
 # Lags and weights from an NNS.seas period table. seasonal.factor = TRUE takes
 # the first row; ARMA.seas.weighting(TRUE, .) expects the list, not the table.
 .arma_lag_weights <- function(sf, M){
+  if (is.data.frame(M)) .arma_check_periods(M$Period)
   if (isTRUE(sf) && is.data.frame(M) && "Period" %in% names(M)) {
     return(list(lag = M$Period[1], Weights = 1))
   }

@@ -1,9 +1,7 @@
 ---
-title: "Getting Started with NNS: Comparing Distributions"
+title: "06. Getting Started with NNS: Comparing Distributions"
 author: "Fred Viole"
-output:
-  rmarkdown::html_vignette:
-    check_title: false
+output: rmarkdown::html_vignette
 vignette: >
   %\VignetteIndexEntry{06. Getting Started with NNS: Comparing Distributions}
   %\VignetteEngine{knitr::rmarkdown}
@@ -66,7 +64,7 @@ t.test(x,y)
 
 ## Test if means are Unequal
 
-By altering the mean of the `y` variable, we can start to see the sensitivity of the results from the two methods, where both firmly reject the null hypothesis of identical means.
+After shifting the mean of `y`, Welch's test rejects equal means. The NNS `Certainty` score describes the disagreement.
 
 ```{r unequalmeans, echo=TRUE, fig.width=10, fig.align='center'}
 set.seed(123)
@@ -79,7 +77,7 @@ NNS.ANOVA(control = x, treatment = y,
 t.test(x,y)
 ```
 
-The effect size from **`NNS.ANOVA()`** is calculated from the confidence interval of the control mean and the specified `y` shift of 1 is within the provided lower and upper effect boundaries.
+The NNS bootstrap interval for the treatment mean minus the control mean lies above zero and includes the specified shift of 1.
 
 
 ## Medians
@@ -127,22 +125,23 @@ Since $y$ was generated with a higher mean, the stochastic superiority probabili
 We can also obtain confidence intervals for the tie-adjusted superiority probability using maximum entropy bootstrap replicates.
 
 ```{r stochsuperiorityci, echo=TRUE, eval = FALSE}
+set.seed(123)
 NNS.SS(x, y, confidence.interval = TRUE, reps = 999, ci = 0.95)[1:5]
 
-$p_gt
-[1] 0.233915
-
-$p_tie
-[1] 0
-
-$p_star
-[1] 0.233915
-
-$lower
-[1] 0.2105631
-
-$upper
-[1] 0.2537789
+#> $p_gt
+#> [1] 0.233915
+#>
+#> $p_tie
+#> [1] 0
+#>
+#> $p_star
+#> [1] 0.233915
+#>
+#> $lower
+#> [1] 0.2191905
+#>
+#> $upper
+#> [1] 0.2587136
 ```
 
 This provides an interpretable effect size for directional comparison between two distributions without requiring identical distributions or equal variances.

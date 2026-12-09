@@ -1,9 +1,9 @@
 #' LPM VaR
 #'
-#' Generates a value at risk (VaR) quantile based on the Lower Partial Moment ratio.
+#' Degree zero returns the lower-tail empirical quantile and degree one returns the lower-tail expectile.
 #'
-#' @param percentile numeric [0, 1]; The percentile for left-tail VaR.
-#' @param degree integer; \code{(degree = 0)} gives the interpolated empirical quantile (\code{quantile(x, percentile, type = 7)}), which on tied data need not be an exact inverse of \code{LPM.ratio(0, ., x)}. Use it for probability statements, such as a VaR exceeded with a given frequency.  \code{(degree = 1)} gives an area-weighted (severity-weighted) threshold, the \code{percentile}-expectile of \code{x} (Newey and Powell 1987): \code{percentile} of the area of deviations, not of the observations, lies below it, so it is not a quantile of \code{x} (for exponential data the degree-1 5\% point has about a quarter of the observations below it).  Higher degrees weight large deviations more.
+#' @param percentile numeric [0, 1]; The percentile for left-tail VaR.  Values outside [0, 1] are clamped to it.
+#' @param degree numeric; \code{(degree = 0)} gives the interpolated empirical quantile (\code{quantile(x, percentile, type = 7)}), which on tied data need not be an exact inverse of \code{LPM.ratio(0, ., x)}. Use it for probability statements, such as a VaR exceeded with a given frequency.  \code{(degree = 1)} gives an area-weighted (severity-weighted) threshold, the \code{percentile}-expectile of \code{x} (Newey and Powell 1987): \code{percentile} of the area of deviations, not of the observations, lies below it, so it is not a quantile of \code{x} (for exponential data the degree-1 5\% point has about a quarter of the observations below it).  Higher degrees weight large deviations more.
 #' @param x a numeric vector.
 #' @return Returns the type-7 empirical quantile (\code{degree = 0}), whose strict or inclusive sample tail fraction may differ from \code{percentile} because of interpolation or ties, or the threshold with \code{percentile} of the directional deviation area below it (\code{degree > 0}).
 #' @author Fred Viole, OVVO Financial Systems
@@ -19,15 +19,20 @@
 #' @export
 
 LPM.VaR <- function(percentile, degree, x) {
-  x <- .NNS_prepare_VaR_x(x)
-  percentile <- pmin(pmax(as.numeric(percentile), 0), 1)
-  
+  x <- .nns_var_sample(x, "x")
+  percentile <- .nns_probability(percentile)
+  degree <- .nns_degree(degree, form = "quantile")
+
   if (degree == 0) {
     return(stats::quantile(x, percentile, na.rm = TRUE))
   }
+
+  # A positive-degree partial moment of an infinite value is infinite, so no
+  # target solves the inversion.
+  .nns_finite(x, "x")
   
-  if (.NNS_is_supported_integer_degree(degree)) {
-    return(.NNS_LPM_VaR_integer(percentile, as.integer(degree), x))
+  if (is.integer(degree)) {
+    return(.NNS_LPM_VaR_integer(percentile, degree, x))
   }
   
   .NNS_LPM_VaR_optimize(percentile, degree, x)
@@ -37,10 +42,10 @@ LPM.VaR <- function(percentile, degree, x) {
 
 #' UPM VaR
 #'
-#' Generates an upside value at risk (VaR) quantile based on the Upper Partial Moment ratio.
+#' Degree zero returns the upper-tail empirical quantile and degree one returns the upper-tail expectile.
 #'
-#' @param percentile numeric [0, 1]; The percentile for right-tail VaR.
-#' @param degree integer; \code{(degree = 0)} gives the interpolated empirical quantile (\code{quantile(x, 1 - percentile, type = 7)}), which on tied data need not be an exact inverse of \code{UPM.ratio(0, ., x)}. Use it for probability statements.  \code{(degree = 1)} gives an area-weighted (severity-weighted) threshold, the (1 - \code{percentile})-expectile of \code{x} (Newey and Powell 1987): \code{percentile} of the area of deviations, not of the observations, lies above it, so it is not a quantile of \code{x}.  Higher degrees weight large deviations more.
+#' @param percentile numeric [0, 1]; The percentile for right-tail VaR.  Values outside [0, 1] are clamped to it.
+#' @param degree numeric; \code{(degree = 0)} gives the interpolated empirical quantile (\code{quantile(x, 1 - percentile, type = 7)}), which on tied data need not be an exact inverse of \code{UPM.ratio(0, ., x)}. Use it for probability statements.  \code{(degree = 1)} gives an area-weighted (severity-weighted) threshold, the (1 - \code{percentile})-expectile of \code{x} (Newey and Powell 1987): \code{percentile} of the area of deviations, not of the observations, lies above it, so it is not a quantile of \code{x}.  Higher degrees weight large deviations more.
 #' @param x a numeric vector.
 #' @return Returns the type-7 empirical quantile (\code{degree = 0}), whose strict or inclusive sample tail fraction may differ from \code{percentile} because of interpolation or ties, or the threshold with \code{percentile} of the directional deviation area above it (\code{degree > 0}).
 #' @author Fred Viole, OVVO Financial Systems
@@ -54,15 +59,20 @@ LPM.VaR <- function(percentile, degree, x) {
 #' @export
 
 UPM.VaR <- function(percentile, degree, x) {
-  x <- .NNS_prepare_VaR_x(x)
-  percentile <- pmin(pmax(as.numeric(percentile), 0), 1)
-  
+  x <- .nns_var_sample(x, "x")
+  percentile <- .nns_probability(percentile)
+  degree <- .nns_degree(degree, form = "quantile")
+
   if (degree == 0) {
     return(stats::quantile(x, 1 - percentile, na.rm = TRUE))
   }
+
+  # A positive-degree partial moment of an infinite value is infinite, so no
+  # target solves the inversion.
+  .nns_finite(x, "x")
   
-  if (.NNS_is_supported_integer_degree(degree)) {
-    return(.NNS_UPM_VaR_integer(percentile, as.integer(degree), x))
+  if (is.integer(degree)) {
+    return(.NNS_UPM_VaR_integer(percentile, degree, x))
   }
   
   .NNS_UPM_VaR_optimize(percentile, degree, x)
@@ -73,33 +83,6 @@ UPM.VaR <- function(percentile, degree, x) {
 # ==============================================================================
 # Internal helpers
 # ==============================================================================
-
-.NNS_prepare_VaR_x <- function(x) {
-  if (inherits(x, c("tbl", "data.table"))) {
-    x <- as.numeric(unlist(x))
-  }
-  
-  x <- as.numeric(x)
-  x <- x[!is.na(x)]
-  
-  if (!length(x)) {
-    stop("x must contain at least one non-NA numeric value.")
-  }
-  
-  x
-}
-
-
-
-.NNS_is_supported_integer_degree <- function(degree) {
-  length(degree) == 1L &&
-    is.finite(degree) &&
-    degree == as.integer(degree) &&
-    degree >= 1 &&
-    degree <= 4
-}
-
-
 
 # ------------------------------------------------------------------------------
 # General integer-degree VaR inversion for degrees 1:4
@@ -144,7 +127,7 @@ UPM.VaR <- function(percentile, degree, x) {
 
 
 .NNS_LPM_VaR_integer_R <- function(percentile, degree, x) {
-  p <- pmin(pmax(as.numeric(percentile), 0), 1)
+  p <- percentile
   
   n <- length(x)
   x_sorted <- sort(x)
@@ -400,7 +383,7 @@ UPM.VaR <- function(percentile, degree, x) {
 # ------------------------------------------------------------------------------
 
 .NNS_LPM_VaR_optimize <- function(percentile, degree, x) {
-  p <- pmin(pmax(as.numeric(percentile), 0), 1)
+  p <- percentile
   
   x_min <- min(x)
   x_max <- max(x)
@@ -415,7 +398,7 @@ UPM.VaR <- function(percentile, degree, x) {
   vapply(
     p,
     function(pp) {
-      g <- function(b) as.numeric(.Call("_NNS_LPM_ratio_RCPP", degree, b, x)) - pp
+      g <- function(b) LPM_ratio_RCPP(degree, b, x) - pp
       g_lo <- g(x_min); g_hi <- g(x_max)
       if (g_lo == 0) return(x_min)
       if (g_hi == 0) return(x_max)
@@ -431,7 +414,7 @@ UPM.VaR <- function(percentile, degree, x) {
 
 
 .NNS_UPM_VaR_optimize <- function(percentile, degree, x) {
-  p <- pmin(pmax(as.numeric(percentile), 0), 1)
+  p <- percentile
   
   x_min <- min(x)
   x_max <- max(x)
@@ -446,7 +429,7 @@ UPM.VaR <- function(percentile, degree, x) {
   vapply(
     p,
     function(pp) {
-      g <- function(b) as.numeric(.Call("_NNS_UPM_ratio_RCPP", degree, b, x)) - pp
+      g <- function(b) UPM_ratio_RCPP(degree, b, x) - pp
       g_lo <- g(x_min); g_hi <- g(x_max)
       if (g_lo == 0) return(x_min)
       if (g_hi == 0) return(x_max)

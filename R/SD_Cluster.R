@@ -36,7 +36,7 @@
 #' z <- rnorm(100)
 #' A <- cbind(x, y, z)
 #'
-#' # Perform SD-based clustering (degree 1), requiring at least 2 elements per cluster
+#' # Perform SD-based clustering (degree 1), stop peeling when at most two variables remain
 #' results <- NNS.SD.cluster(data = A, degree = 1, min_cluster = 2)
 #' print(results$Clusters)
 #'
@@ -52,15 +52,15 @@ NNS.SD.cluster <- function(data, degree = 1, type = "discrete", min_cluster = 1,
   iteration <- 1
   n <- ncol(data)
   
-  if(is.null(colnames(data))) colnames(data) <- paste0("X_",1:ncol(data))
+  variable_names <- colnames(data)
+  if(is.null(variable_names)) variable_names <- paste0("X_", seq_len(n))
   
-  # Ensure the input data is a matrix
-  remaining_data <- as.matrix(data)
+  remaining_data <- as.matrix(.nns_measure_frame(data))
+  if (ncol(remaining_data)) colnames(remaining_data) <- as.character(seq_len(n))
   
   
   # Continue clustering until the number of remaining columns is less than or equal to min_cluster
   while (ncol(remaining_data) > min_cluster) {
-    # Use the original NNS.SD.efficient.set call as provided
     SD_set <- NNS.SD.efficient.set(remaining_data, degree = degree, type = type, status = FALSE)
     
     if (length(SD_set) == 0) {
@@ -72,9 +72,6 @@ NNS.SD.cluster <- function(data, degree = 1, type = "discrete", min_cluster = 1,
     
     # Remove the identified SD set from remaining_data
     remaining_data <- remaining_data[, !(colnames(remaining_data) %in% SD_set), drop = FALSE]
-    
-    # Ensure remaining_data remains a matrix
-    remaining_data <- as.matrix(remaining_data)
     
     iteration <- iteration + 1
     
@@ -98,6 +95,8 @@ NNS.SD.cluster <- function(data, degree = 1, type = "discrete", min_cluster = 1,
     clusters[[final_cluster_name]] <- NULL
   }
   
+  clusters <- lapply(clusters, function(ids) variable_names[as.integer(ids)])
+
   # Flatten the clusters into a single vector and generate cluster labels
   all_vars <- unlist(clusters)
   

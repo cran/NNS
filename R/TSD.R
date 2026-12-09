@@ -19,19 +19,8 @@
 
 NNS.TSD <- function(x, y, plot = TRUE){
 
-  to_numeric_vector <- function(v, arg_name){
-    if(any(class(v)%in%c("tbl","data.table")) || is.data.frame(v) || is.matrix(v) || any(class(v) %in% c("xts", "zoo"))){
-      if(!is.null(dim(v)) && ncol(v) > 1){
-        stop(sprintf("%s must be a single-column object or numeric vector.", arg_name))
-      }
-      v <- as.vector(unlist(v, use.names = FALSE))
-    }
-    
-    as.numeric(v)
-  }
-  
-  x <- to_numeric_vector(x, "x")
-  y <- to_numeric_vector(y, "y")
+  x <- .nns_sd_column(x, "x")
+  y <- .nns_sd_column(y, "y")
     
   if(anyNA(x) || anyNA(y)) stop("You have some missing values, please address.")
 
@@ -43,10 +32,10 @@ NNS.TSD <- function(x, y, plot = TRUE){
 
 
   if(plot){
-    plot(LPM_x_sort, type = "l", lwd = 3, col = "red", main = "TSD", ylab = "Area of Cumulative Distribution",
+    plot(Combined_sort, LPM_x_sort, type = "l", lwd = 3, col = "red", main = "TSD", ylab = "Area of Cumulative Distribution",
          ylim = c(min(c(LPM_y_sort, LPM_x_sort)), max(c(LPM_y_sort, LPM_x_sort))))
 
-    lines(LPM_y_sort, type = "l", lwd =3,col = "steelblue")
+    lines(Combined_sort, LPM_y_sort, type = "l", lwd =3,col = "steelblue")
     legend("topleft", c("X","Y"), lwd = 10, col=c("red","steelblue"))
   }
     

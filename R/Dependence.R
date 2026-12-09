@@ -7,7 +7,9 @@
 #' @param asym logical; \code{FALSE} (default) returns the symmetric measures. If \code{TRUE}, returns the asymmetric (directional) measures: the partition is built on \code{x} only and the result measures the dependence of \code{y} on \code{x} (\code{y} as a function of \code{x}); swap the arguments for the other direction.
 #' @param p.value logical; \code{FALSE} (default) If \code{TRUE} (bivariate only), compares the results against 100 random permutations of \code{y}: the Dependence p-value is the upper-tail permutation p-value \code{(1 + #(null >= observed)) / (1 + 100)}, the Correlation p-value is the two-sided permutation p-value \code{min(1, 2 * min(1 + #(null <= observed), 1 + #(null >= observed)) / (1 + 100))}, and the 95 percent intervals of the permutation null are returned (and plotted when \code{print.map = TRUE}).
 #' @param print.map logical; \code{FALSE} (default) Plots quadrant means, or p-value replicates.
-#' @return Returns the bi-variate \code{"Correlation"} and \code{"Dependence"} or correlation / dependence matrix for matrix input.
+#' @return A list with \code{Correlation} and \code{Dependence}, each a number for two vectors or a pairwise matrix for matrix input.
+#' With \code{p.value = TRUE}, the list also contains \code{Correlation p.value} and \code{Dependence p.value}, each a number,
+#' and \code{Correlation 95\% CIs} and \code{Dependence 95\% CIs}, each a pair of lower and upper permutation-null bounds.
 #'
 #' @details
 #' Dependence is a finite-resolution summary of the recursive partitions of \link{NNS.part}, which split each cell at the gravity of its observations (\code{noise.reduction = "off"}), not at its mean. At each cell, degree-0 (frequency) and degree-1 (area) concordance around the cell means are measured relative to a within-cell permutation reference and rescaled. Their cell-size-weighted averages are evaluated across partition levels. The reported Dependence is the strongest level, floored at zero; Correlation is a signed summary at that selected level and is bounded by Dependence in absolute value. With \code{asym = FALSE}, partitions on x, on y, and on joint quadrants are considered. With \code{asym = TRUE}, only partitions on x are considered, so the direction describes the resolution supplied by the conditioning variable rather than a causal effect.
@@ -44,50 +46,20 @@ NNS.dep <- function(x,
                      p.value   = FALSE,
                      print.map = FALSE) {
   
-  # ---- helper coercion ------------------------------------------------------
-  .coerce_vec <- function(z, nm) {
-    if (is.null(z)) return(NULL)
-    
-    if (any(class(z) %in% c("tbl", "data.table"))) {
-      if (!is.null(ncol(z)) && ncol(z) == 1L) {
-        z <- as.vector(unlist(z))
-      } else {
-        stop(sprintf("%s must be a vector or single-column object in the bivariate path.", nm))
-      }
-    }
-    
-    if (is.data.frame(z)) {
-      if (ncol(z) == 1L) {
-        z <- z[[1L]]
-      } else {
-        stop(sprintf("%s must be a vector or single-column object in the bivariate path.", nm))
-      }
-    }
-    
-    as.numeric(z)
-  }
-  
-  # ---- class coercions ------------------------------------------------------
   if (!is.null(y)) {
-    x <- .coerce_vec(x, "x")
-    y <- .coerce_vec(y, "y")
+    pair <- .nns_dependence_pair(x, y)
+    x <- pair$x
+    y <- pair$y
   } else {
-    if (any(class(x) %in% c("tbl", "data.table"))) x <- as.data.frame(x)
-    if (is.data.frame(x)) x <- data.matrix(x)
+    x <- .nns_dependence_matrix(x)
   }
-  
-  # ---- missing values -------------------------------------------------------
-  if (anyNA(x)) stop("x has missing values, please address.")
-  if (!is.null(y) && anyNA(y)) stop("y has missing values, please address.")
-  if (any(is.infinite(x))) stop("x must be finite.")
-  if (!is.null(y) && any(is.infinite(y))) stop("y must be finite.")
-  
+
   # ---- p.value permutation setup --------------------------------------------
   if (p.value) {
     if (is.null(y)) stop("p.value = TRUE requires both x and y.")
-    if (length(x) != length(y)) stop("x and y must have the same length.")
     
     y_p <- replicate(100L, sample.int(length(y)))
+    same <- .nns_dep_perm_matches(x, y, y_p, asym)
     x   <- cbind(x, y, matrix(y[y_p], ncol = ncol(y_p), byrow = FALSE))
     y   <- NULL
   }
@@ -117,6 +89,10 @@ NNS.dep <- function(x,
       cors   <- unlist(lapply(nns.mc, `[[`, "Correlation"))
       deps   <- unlist(lapply(nns.mc, `[[`, "Dependence"))
       
+      matched <- which(same != 0L)
+      cors[matched + 2L] <- same[matched] * cors[2L]
+      deps[matched + 2L] <- deps[2L]
+
       cor_lower_CI <- LPM.VaR(.025, 0, cors[-c(1L, 2L)])
       cor_upper_CI <- UPM.VaR(.025, 0, cors[-c(1L, 2L)])
       dep_lower_CI <- LPM.VaR(.025, 0, deps[-c(1L, 2L)])
@@ -160,7 +136,6 @@ NNS.dep <- function(x,
   }
   
   # ---- bivariate path -------------------------------------------------------
-  if (length(x) != length(y)) stop("x and y must have the same length.")
   
   l   <- length(x)
   obs <- max(8L, as.integer(l / 8L))
@@ -189,7 +164,7 @@ NNS.dep <- function(x,
       qyx <- part(y, x, "XONLY")
       qj <- part(x, y, NULL)
     }
-    return(NNS_dep_pair_cpp(x = as.numeric(x), y = as.numeric(y),
+    return(NNS_dep_pair_cpp(x = x, y = y,
                             quad_xy = qxy, quad_yx = qyx, quad_joint = qj,
                             asym = isTRUE(asym),
                             x_ties_known = as.integer(anyDuplicated(x) > 0L),
@@ -218,8 +193,8 @@ NNS.dep <- function(x,
   }
   
   NNS_dep_pair_cpp(
-    x          = as.numeric(x),
-    y          = as.numeric(y),
+    x          = x,
+    y          = y,
     quad_xy    = as.character(PART_xy$dt$quadrant),
     quad_yx    = qyx,
     quad_joint = qj,
@@ -228,12 +203,39 @@ NNS.dep <- function(x,
 }
 
 
+# Matches to the observed table, signed by the orientation of Correlation.
+.nns_dep_perm_matches <- function(x, y, perms, asym) {
+  if (all(x == x[1L]) || all(y == y[1L])) return(rep.int(1L, ncol(perms)))
+
+  if (length(unique(x)) == 2L && length(unique(y)) == 2L) {
+    high.x <- x == max(x)
+    high.y <- y == max(y)
+    overlap <- sum(high.x & high.y)
+    draws <- colSums(matrix(high.y[perms], nrow = length(y)) & high.x)
+    # Swapping the labels of a balanced binary margin reverses Correlation.
+    reflected <- (sum(high.x) * 2 == length(x) & draws == sum(high.y) - overlap) |
+                 (sum(high.y) * 2 == length(y) & draws == sum(high.x) - overlap)
+    return(ifelse(draws == overlap, 1L, ifelse(reflected, -1L, 0L)))
+  }
+
+  transposed <- if (!isTRUE(asym) && identical(sort(x), sort(y))) x[order(y, x)]
+  if (!anyDuplicated(x) && is.null(transposed)) return(integer(ncol(perms)))
+
+  # With fixed x, the second column of the sorted pairs identifies the joint table.
+  observed <- y[order(x, y)]
+  vapply(seq_len(ncol(perms)), function(j) {
+    draw <- y[perms[, j]]
+    key <- draw[order(x, draw)]
+    identical(key, observed) || identical(key, transposed)
+  }, logical(1))
+}
+
+
 # Local (finest-cell) dependence, NNS.dep's measure before the multi-level
 # redesign (#95). NNS.reg's default order and dy.d_'s step rule read it as a
 # fine-scale signal-to-noise measure (see NNS_dep_local_cpp); NNS.dep itself
 # reports the multi-level measure.
 .nns_dep_local <- function(x, y, asym = TRUE) {
-  x <- as.numeric(x); y <- as.numeric(y)
   l <- length(x)
   obs <- max(8L, as.integer(l / 8L))
   ord <- max(ceiling(log(l, 2)), 1L)
@@ -265,7 +267,6 @@ NNS.dep <- function(x,
 # whether it has repeated values. Neither depends on the other variable, so a
 # caller pairing a variable with many others finds them once.
 .nns_dep_native <- function(x, y, own.x, own.y, asym, part, ties.x, ties.y) {
-  x <- as.numeric(x); y <- as.numeric(y)
   if (isTRUE(asym)) {
     NNS_dep_pair_cpp(x = x, y = y, quad_xy = own.x, quad_yx = character(0),
                      quad_joint = character(0), asym = TRUE,
@@ -334,6 +335,8 @@ NNS.dep.matrix <- function(x, asym = FALSE){
     
     rhos[upper.tri(rhos)] <- t(rhos)[upper.tri(rhos)]
     deps[upper.tri(deps)] <- t(deps)[upper.tri(deps)]
+    diag(rhos) <- 1
+    diag(deps) <- 1
   } else {
     rhos[lower.tri(rhos, diag = FALSE)] <- unlist(raw.rhos_lower)
     deps[lower.tri(deps, diag = FALSE)] <- unlist(raw.deps_lower)
@@ -352,10 +355,12 @@ NNS.dep.matrix <- function(x, asym = FALSE){
     
     rhos <- rhos + rhos_upper
     deps <- deps + deps_upper
+    for (i in seq_len(n)) {
+      self <- pair(i, i)
+      rhos[i, i] <- self$Correlation
+      deps[i, i] <- self$Dependence
+    }
   }
-  
-  diag(rhos) <- 1
-  diag(deps) <- 1
   
   colnames(rhos) <- colnames(x)
   colnames(deps) <- colnames(x)

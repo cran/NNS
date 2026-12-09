@@ -9,7 +9,7 @@ NNS.norm(X, linear = FALSE, chart.type = NULL, location = "topleft")
 \arguments{
 \item{X}{a numeric matrix or data frame, or a list.}
 
-\item{linear}{logical; \code{FALSE} (default) performs the nonlinear scaling normalization (each variable's mean-ratio scale is weighted by its correlation / \link{NNS.dep} dependence with the other variables).  \code{TRUE} performs a linear scaling normalization, resulting in equal means for all variables.  Both scale by ratios of means, so they assume variables with positive means; a zero mean is replaced by 1e-10 (giving extreme scale factors).}
+\item{linear}{logical; \code{FALSE} (default) performs the nonlinear scaling normalization (each variable's mean-ratio scale is weighted by its correlation / \link{NNS.dep} dependence with the other variables).  \code{TRUE} performs a linear scaling normalization, resulting in equal means for all variables.  Lists of unequal lengths use linear scaling. Both scale by ratios of means, so they assume variables with positive means; a zero mean is replaced by 1e-10 (giving extreme scale factors).}
 
 \item{chart.type}{options: ("l", "b"); \code{NULL} (default).  Set \code{(chart.type = "l")} for line,
 \code{(chart.type = "b")} for boxplot.}
@@ -17,7 +17,7 @@ NNS.norm(X, linear = FALSE, chart.type = NULL, location = "topleft")
 \item{location}{Sets the legend location within the plot, per the \code{x} and \code{y} co-ordinates used in base graphics \link{legend}.}
 }
 \value{
-Returns a \link{data.frame} of normalized values.
+A matrix of normalized values, or a list of normalized vectors for list inputs of unequal lengths.
 }
 \description{
 Normalizes a matrix of variables based on nonlinear scaling normalization method.

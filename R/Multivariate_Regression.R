@@ -248,6 +248,8 @@
     X, y, order, noise.reduction, is.class
   )
 
+  names(X) <- .nns_reg_predictor_names(names(X), "y.hat")
+
   # Maximum order already supplies the exact observed coordinates.  Bypass the
   # generic rightmost-closed native interval setup and build the RPM directly
   # from the exact rank IDs.
@@ -336,26 +338,20 @@
 .nns_mreg_default_nbest <- function(X, y, rpm.rows) {
   # This is an unsigned smoothing heuristic. Retain the directional copula,
   # but average the response orientations so a sign convention cannot change k.
+  # k counts regression points, so it scales with their number rather than
+  # with n: the point count stops growing with n at a fixed order, and a
+  # sqrt(n) count then averages over nearly every point.
   dep <- tryCatch(mean(c(NNS.copula(cbind(X, y)),
                         NNS.copula(cbind(X, -y)))), error = function(e) NA_real_)
   if (!is.finite(dep)) dep <- 0.5
-  k <- max(1L, as.integer(floor((1 - dep) * sqrt(nrow(X)))))
+  k <- max(1L, as.integer(floor((1 - dep) * sqrt(rpm.rows))))
   min(k, rpm.rows)
 }
 
-# The default for ncores = NULL: the machine's cores less one, as documented,
-# and two at most when R CMD check limits cores. The count is detected once
-# per session.
-.nns_core_cache <- new.env(parent = emptyenv())
-
 .nns_default_cores <- function() {
-  detected <- .nns_core_cache$detected
-  if (is.null(detected)) {
-    detected <- suppressWarnings(parallel::detectCores())
-    if (!is.finite(detected)) detected <- 2L
-    .nns_core_cache$detected <- detected
-  }
-  cores <- max(1L, as.integer(detected) - 1L)
+  cores <- max(1L, RcppParallel::defaultNumThreads() - 1L)
+  limit <- suppressWarnings(as.integer(Sys.getenv("RCPP_PARALLEL_NUM_THREADS")))
+  if (!is.na(limit) && limit > 0L) cores <- min(cores, limit)
   limited <- tolower(Sys.getenv("_R_CHECK_LIMIT_CORES_", ""))
   if (nzchar(limited) && limited != "false") cores <- min(cores, 2L)
   cores
@@ -398,8 +394,8 @@ NNS.M.reg <- function(X_n, Y, factor.2.dummy = TRUE, order = NULL,
                          is.na(type) || !tolower(type) %in% c("class", "reg"))) {
     stop("NNS.M.reg [type] must be NULL, 'REG', or 'CLASS'.", call. = FALSE)
   }
-  Y <- .nns_reg_response_vector(Y)
-  task <- .nns_reg_type(type, Y)
+  Y <- .nns_response_vector(Y)
+  task <- .nns_reg_response(Y, type)
   is.class <- task$is.class
   
   encoded <- .nns_reg_encode_predictors(X_n, point.est, factor.2.dummy)
@@ -446,7 +442,7 @@ NNS.M.reg <- function(X_n, Y, factor.2.dummy = TRUE, order = NULL,
   k <- max(1L, k)
   
   # Threads for a prediction of `rows` points. An explicit ncores is used as
-  # given. The default uses the machine's cores less one once the prediction
+  # given. The default uses the available threads once the prediction
   # is large enough to repay starting them (about 20 ms on one thread: each
   # point searches the regression points and weights its k neighbours), and
   # one thread below that. The estimates do not depend on the thread count.
@@ -517,6 +513,9 @@ NNS.M.reg <- function(X_n, Y, factor.2.dummy = TRUE, order = NULL,
   }
   
   fitted <- as.data.frame(X, stringsAsFactors = FALSE)
+  fields <- c("y", "y.hat", "NNS.ID", "residuals")
+  if (!is.null(intervals$conf.lower)) fields <- c(fields, "conf.int.neg", "conf.int.pos")
+  names(fitted) <- .nns_reg_predictor_names(names(fitted), fields)
   fitted$y <- y
   fitted$y.hat <- fitted.pred
   fitted$NNS.ID <- partition$ids

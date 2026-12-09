@@ -60,31 +60,33 @@ NNS.reg(
 
 \item{threshold}{numeric [0, 1]; \code{(threshold = 0)} (default) Sets the threshold for dimension reduction of independent variables when \code{(dim.red.method)} is not \code{NULL}. Predictors whose coefficient magnitude is below \code{threshold} are dropped; \code{NULL} or \code{NA} means 0. For classification, a vector with one cutoff per class (named by class, or in class order) applies each cutoff to that class's index, as \link{NNS.stack} can report in \code{NNS.dim.red.threshold}.}
 
-\item{n.best}{integer; \code{NULL} (default) Sets the number of nearest regression points to use in weighting for multivariate regression at \code{floor((1 - D) * sqrt(nrow(x)))} (at least 1, at most the number of regression points), where D averages the copula summaries with response y and -y so the smoothing choice is unchanged by response reflection.  \code{(n.best = "all")} will select and weight all generated regression points.  Analogous to \code{k} in a
-\code{k Nearest Neighbors} algorithm.  Different values of \code{n.best} are tested using cross-validation in \link{NNS.stack}. \code{NA} selects the default, as \code{NULL} does.}
+\item{n.best}{integer; \code{NULL} (default) Sets the number of nearest regression points to use in weighting for multivariate regression at \code{floor((1 - D) * sqrt(R))}, where R is the number of regression points (at least 1), and D averages the copula summaries with response y and -y so the smoothing choice is unchanged by response reflection. For classification, D is the mean over predictors of each predictor's strongest dependence with a class indicator.  \code{(n.best = "all")} will select and weight all generated regression points.  Analogous to \code{k} in a
+\code{k Nearest Neighbors} algorithm. In multivariate regression with \code{n.best = 1}, ties at the nearest distance return the \link{NNS.gravity} of the tied regression-point responses. Different values of \code{n.best} are tested using cross-validation in \link{NNS.stack}. \code{NA} selects the default, as \code{NULL} does.}
 
 \item{smooth}{logical; \code{FALSE} (default) Applies a smoothing spline instead of local linear fit to regression points.}
 
-\item{noise.reduction}{the method of determining regression points options: ("mean", "median", "mode", "off"); In low signal:noise situations,\code{(noise.reduction = "mean")}  uses means for \link{NNS.dep} restricted partitions, \code{(noise.reduction = "median")} uses medians instead of means for \link{NNS.dep} restricted partitions, while \code{(noise.reduction = "mode")}  uses modes instead of means for \link{NNS.dep} restricted partitions.  \code{(noise.reduction = "off")} uses an overall central tendency measure for partitions.}
+\item{noise.reduction}{the method of determining regression points options: ("mean", "median", "mode", "off"); In low signal:noise situations,\code{(noise.reduction = "mean")}  uses means for \link{NNS.dep} restricted partitions, \code{(noise.reduction = "median")} uses medians instead of means for \link{NNS.dep} restricted partitions, while \code{(noise.reduction = "mode")}  uses modes instead of means for \link{NNS.dep} restricted partitions.  In regression, \code{(noise.reduction = "off")} uses \link{NNS.gravity} for partition centres.}
 
-\item{dist}{options:(NULL, "NNS", "L1", "L2", "FACTOR") the method of distance calculation. \code{dist = NULL} is the default and selects the native blended NNS distance, \eqn{sum(abs(z) + z^2)}, over range-normalized coordinates. \code{dist = "NNS"} is an explicit alias for the default. \code{dist = "L2"} selects Euclidean distance; \code{dist = "L1"} selects Manhattan distance; \code{dist = "FACTOR"} uses a frequency.}
+\item{dist}{options:(NULL, "NNS", "L1", "L2", "FACTOR") the method of distance calculation. \code{dist = NULL} is the default and selects the native blended NNS distance, \eqn{sum(abs(z) + z^2)}, over range-normalized coordinates. \code{dist = "NNS"} is an explicit alias for the default. \code{dist = "L2"} selects Euclidean distance; \code{dist = "L1"} selects Manhattan distance; \code{dist = "FACTOR"} uses the proportion of encoded predictor columns that differ.}
 
-\item{ncores}{integer; value specifying the number of cores to be used in the parallelized  procedure. If NULL (default), the number of cores to be used is equal to the number of cores of the machine - 1 for multivariate regression predictions large enough to repay them, and one otherwise.  The estimates do not depend on the number of cores.}
+\item{ncores}{Integer thread count for multivariate predictions. With \code{NULL} (default), small predictions use one thread. Large predictions use one fewer than the available cores (at least one), capped by any thread limit set with \code{RcppParallel::setThreadOptions()}. With the optional TinyThread backend, parallel predictions use its session thread count or, if unset, its hardware default. The estimates do not depend on the number of threads.}
 
 \item{point.only}{Internal argument for abbreviated output.}
 
 \item{multivariate.call}{Internal argument for multivariate regressions.}
 }
 \value{
-UNIVARIATE REGRESSION RETURNS THE FOLLOWING VALUES:
+Univariate and dimension reduction regression return the following values:
 \itemize{
  \item{\code{"R2"}} is squared Pearson correlation between fitted and observed responses (Racine--Hastie goodness of fit), or fitted classification accuracy;
 
  \item{\code{"SE"}} returns the overall standard error of the estimate between \code{y} and \code{y.hat};
 
- \item{\code{"Prediction.Accuracy"}} returns the proportion of fitted class decisions equal to the observed class;
+ \item{\code{"Prediction.Accuracy"}} and \code{class.levels} are \code{NULL} for regression;
 
- \item{\code{"derivative"}} for the coefficient of the \code{x} and its applicable range;
+ \item{\code{"equation"}} gives the synthetic predictor coefficients in dimension reduction. Its last row gives the denominator, the number of nonzero coefficients. \code{x.star} gives the synthetic predictor for the training rows. Both fields are \code{NULL} for a single encoded predictor column;
+
+ \item{\code{"derivative"}} for the coefficient of the \code{x} and its applicable range: the local slope of each regression segment, not the boundary trend used for extrapolation (see Details);
 
  \item{\code{"Point.est"}} for the predicted value generated;
  
@@ -92,17 +94,17 @@ UNIVARIATE REGRESSION RETURNS THE FOLLOWING VALUES:
  
  \item{\code{"regression.points"}} provides the points used in the regression equation for the given order of partitions;
 
- \item{\code{"Fitted.xy"}} returns a \code{data.frame} of \code{x}, \code{y}, \code{y.hat}, \code{resid}, \code{NNS.ID}, \code{gradient};
+ \item{\code{"Fitted.xy"}} returns a \code{data.frame} of \code{x}, \code{y}, \code{y.hat}, \code{NNS.ID}, \code{gradient} and \code{residuals}. With \code{confidence.interval} it also contains \code{conf.int.neg} and \code{conf.int.pos};
 }
 
 
-MULTIVARIATE REGRESSION RETURNS THE FOLLOWING VALUES:
+Full multivariate regression returns the following values:
 \itemize{
  \item{\code{"R2"}} is squared Pearson correlation between fitted and observed responses (Racine--Hastie goodness of fit), or fitted classification accuracy;
 
- \item{\code{"equation"}} returns the numerator of the synthetic X* dimension reduction equation as a \code{data.frame} consisting of regressor and its coefficient.  Denominator is the number of non-zero coefficients (\code{abs(coefficient) > 0}), returned in last row of \code{equation} \code{data.frame}.
+ \item{\code{"n.best"}} gives the nominal number of nearest regression points. With \code{n.best = 1}, all points tied at the nearest distance contribute;
 
- \item{\code{"x.star"}} returns the synthetic X* as a vector;
+ \item{\code{"dist"}} gives the distance method;
 
  \item{\code{"rhs.partitions"}} returns the partition points for each regressor \code{x};
 
@@ -112,8 +114,21 @@ MULTIVARIATE REGRESSION RETURNS THE FOLLOWING VALUES:
  
  \item{\code{"pred.int"}} lower and upper prediction intervals for the \code{"Point.est"} returned using the \code{"confidence.interval"} provided;
 
- \item{\code{"Fitted.xy"}} returns a \code{data.frame} of the regressors, \code{y}, \code{y.hat}, \code{NNS.ID} and \code{residuals} for full multivariate regression, or of the synthetic \code{x}, \code{y}, \code{y.hat}, \code{NNS.ID}, \code{gradient} and \code{residuals} for dimension reduction regression.  \code{confidence.interval} adds \code{conf.int.neg} and \code{conf.int.pos}.
+ \item{\code{"Fitted.xy"}} returns a \code{data.frame} of the regressors, \code{y}, \code{y.hat}, \code{NNS.ID} and \code{residuals}.  \code{confidence.interval} adds \code{conf.int.neg} and \code{conf.int.pos}.
 }
+
+For classification, \code{R2} and \code{Prediction.Accuracy} give fitted accuracy.
+\code{Fitted} and \code{Fitted.xy} contain the same table of predictors, observed and fitted classes, \code{NNS.ID} and errors. \code{NNS.ID} is the cell ID in full classification and the training row index in reduced classification.
+\code{Fitted.probabilities} and \code{Point.probabilities} give class probabilities for training and prediction rows.
+\code{class.levels} and \code{class.values} map labels to output values. \code{Point.est} gives predicted classes.
+\code{Prediction.set} gives a set for each prediction row when \code{confidence.interval} is supplied.
+Without prediction rows, \code{Point.est}, \code{Point.probabilities} and \code{Prediction.set} are \code{NULL}.
+\code{SE}, \code{x.star}, \code{derivative} and \code{pred.int} are \code{NULL}.
+In the full classifier, \code{RPM} and \code{regression.points} give the cell centres, \code{RPM.probabilities} their class frequencies,
+\code{rhs.partitions} the partition boundaries and \code{n.best} the nominal neighbour count. Neighbour weighting includes all cells tied at the cutoff. With a single continuous predictor, the classifier interpolates cell probabilities regardless of \code{n.best}. Here \code{equation} is \code{NULL}.
+With dimension reduction, \code{equation} contains one equation per class, the cell and partition fields are \code{NULL} and \code{n.best} is \code{NA}.
+
+With \code{point.only = TRUE}, fitted tables, fitted probabilities and fit statistics are \code{NULL}.
 }
 \description{
 Generates a nonlinear regression based on partial moment quadrant means.
@@ -123,9 +138,9 @@ For regression, \code{R2} measures association between fitted and observed respo
 
 The default partition order combines a finite-partition dependence score with the average of the duplicated-predictor copula score under both response orientations. This complexity heuristic is invariant to reflecting the response; the underlying directional dependence and copula definitions are unchanged. A supplied order bypasses this heuristic.
 
-Univariate regression linearly interpolates the selected regression points and extends the first or last segment beyond their range (unless a smoothing spline is requested). Endpoint slopes can be unstable with sparse or noisy boundary points. Multivariate distance weighting is a weighted average of regression-point responses, so it does not automatically continue a trend outside the training support. Neither construction supplies a general extrapolation guarantee. With the default \code{n.best = NULL}, purely categorical predictors use exact observed joint cells, and an unobserved joint combination uses its nearest cells. An explicit \code{n.best} weights that many nearest cells, as for numeric predictors. A declared factor level with no training rows is accepted in \code{point.est} and is placed by the same distance rule. A coordinate with exactly two observed values retains both terminal cells, including a dummy column in a mixed design. Other finite-order numeric coordinates retain interval cells; \code{order = "max"} uses exact joint support.
+Univariate regression linearly interpolates the selected regression points. Beyond them (unless a smoothing spline is requested) it extends a boundary trend from the boundary regression point, \eqn{\hat y = y_n + (x - x_n) b_{upper}}{yhat = y[n] + (x - x[n]) * b.upper} on the right and \eqn{\hat y = y_1 + (x - x_1) b_{lower}}{yhat = y[1] + (x - x[1]) * b.lower} on the left, so the extension meets the fitted function at both boundaries. Each boundary slope is the rise over the run of the two regression segments nearest that boundary, \eqn{b = \sum \Delta y / \sum \Delta x}{b = sum(diff(y)) / sum(diff(x))}, which is the horizontal-span-weighted average of their slopes (for two adjacent segments, the slope of the chord through the outer three regression points); equal slopes on separate segments both count. Moving inward from the boundary, segments whose rise or run is not finite, or whose run is at most \code{64 * .Machine$double.eps * max(max(abs(x)), diff(range(x)))} over the regression-point coordinates (a numerically indistinguishable pair of points, such as a partition centre one ulp from the training extreme), are skipped. One usable segment supplies its own slope; none gives a constant extension. The \code{derivative} table and the \code{gradient} column report each segment's own local slope inside the regression points, which can be extreme on a very short segment; the boundary trend is a separate estimate used only outside them. Extrapolation extends the fitted boundary trend into a region without data: it has no general accuracy guarantee and its error grows with the distance from the support. Multivariate distance weighting is a weighted average of regression-point responses, so it does not automatically continue a trend outside the training support. With the default \code{n.best = NULL}, purely categorical predictors use exact observed joint cells, and an unobserved joint combination uses its nearest cells. An explicit \code{n.best} weights that many nearest cells, as for numeric predictors. A declared factor level with no training rows is accepted in \code{point.est} and is placed by the same distance rule. A coordinate with exactly two observed values retains both terminal cells, including a dummy column in a mixed design. Other finite-order numeric coordinates retain interval cells; \code{order = "max"} uses exact joint support.
 
-Classification forms an indicator for each observed class, retains the empirical class frequencies in each predictor cell, and interpolates or distance-weights those probability vectors. Class labels never enter numeric interpolation. \code{Point.probabilities}, \code{Fitted.probabilities}, and \code{RPM.probabilities} expose the corresponding vectors. Tied class decisions follow first appearance in the training response. Factor and character responses retain numeric output codes with \code{class.levels}; numeric responses retain their supplied values. For dimension reduction, one signed NNS index is fitted per class indicator, and the resulting probabilities are normalized across classes; \code{equation} is then a list indexed by class. \code{confidence.interval} returns \code{Prediction.set}, the smallest leading set of classes attaining the requested estimated probability mass. These are descriptive probability sets, not calibrated coverage guarantees; nominal classes have no numeric prediction interval.
+Classification forms an indicator for each observed class, retains the empirical class frequencies in each predictor cell, and interpolates or distance-weights those probability vectors. Class labels never enter numeric interpolation. \code{Point.probabilities}, \code{Fitted.probabilities}, and \code{RPM.probabilities} expose the corresponding vectors. Tied class decisions follow first appearance in the training response. Factor and character responses return one-based numeric codes for the labels in \code{class.levels}. Factor labels follow their declared order. Character labels are sorted. Numeric and logical responses retain their supplied values. For dimension reduction, one signed NNS index is fitted per class indicator, and the resulting probabilities are normalized across classes; \code{equation} is then a list indexed by class. \code{confidence.interval} returns \code{Prediction.set}, the smallest leading set of classes attaining the requested estimated probability mass. These are descriptive probability sets, not calibrated coverage guarantees; nominal classes have no numeric prediction interval.
 }
 \note{
 \itemize{
@@ -172,7 +187,7 @@ NNS.reg(iris[,1:4], iris[,5], point.est = iris[1:10, 1:4], type = "CLASS")$Point
 
 ## To call fitted values:
 x <- rnorm(100) ; y <- rnorm(100)
-NNS.reg(x, y)$Fitted
+NNS.reg(x, y)$Fitted.xy
 
 ## To call partial derivative (univariate regression only):
 NNS.reg(x, y)$derivative

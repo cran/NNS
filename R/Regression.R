@@ -8,69 +8,6 @@
 }
 
 
-.nns_reg_response_vector <- function(y) {
-  if (inherits(y, c("tbl", "data.table")) || is.data.frame(y)) {
-    if (ncol(y) != 1L) stop("[y] must be a vector or one-column object.", call. = FALSE)
-    return(y[[1L]])
-  }
-  if (is.matrix(y)) {
-    if (ncol(y) != 1L) stop("[y] must be a vector or one-column object.", call. = FALSE)
-    return(y[, 1L])
-  }
-  y
-}
-
-.nns_reg_type <- function(type, y) {
-  if (!is.null(type)) {
-    if (!is.character(type) || length(type) != 1L || is.na(type)) {
-      stop("[type] must be NULL, 'REG', 'CLASS', or 'XONLY'.", call. = FALSE)
-    }
-    type <- tolower(type)
-    if (!type %in% c("reg", "class", "xonly")) {
-      stop("[type] must be NULL, 'REG', 'CLASS', or 'XONLY'.", call. = FALSE)
-    }
-  }
-  if (identical(type, "reg") && !is.numeric(y)) {
-    stop("[type = 'REG'] requires a numeric response.", call. = FALSE)
-  }
-  
-  # The automatic test hashes y, so it only runs when no type was given.
-  is.class <- identical(type, "class") ||
-    (is.null(type) &&
-       (is.factor(y) || is.character(y) || is.logical(y) ||
-          (is.numeric(y) && length(unique(y)) == 2L &&
-             setequal(sort(unique(as.numeric(y))), c(0, 1)))))
-  is.xonly <- identical(type, "xonly")
-  
-  if (is.factor(y)) {
-    class.levels <- levels(y)
-    y.numeric <- as.numeric(y)
-    class.values <- sort(unique(y.numeric))
-  } else if (is.character(y)) {
-    fy <- factor(y)
-    class.levels <- levels(fy)
-    y.numeric <- as.numeric(fy)
-    class.values <- sort(unique(y.numeric))
-  } else if (is.logical(y)) {
-    y.numeric <- as.numeric(y)
-    class.values <- sort(unique(y.numeric))
-    class.levels <- as.character(class.values)
-  } else {
-    y.numeric <- as.numeric(y)
-    class.values <- if (is.class) sort(unique(y.numeric)) else NULL
-    class.levels <- if (is.class) as.character(class.values) else NULL
-  }
-  
-  list(
-    type = if (is.class) "class" else if (is.xonly) "xonly" else type,
-    is.class = is.class,
-    is.xonly = is.xonly,
-    y = y.numeric,
-    class.values = class.values,
-    class.levels = class.levels
-  )
-}
-
 .nns_reg_validate_order <- function(order) {
   if (is.null(order)) return(NULL)
   if (is.character(order) && length(order) == 1L &&
@@ -264,137 +201,8 @@
   out
 }
 
-.nns_reg_encode_predictors <- function(x, point.est = NULL,
-                                       factor.2.dummy = TRUE) {
-  factor.2.dummy <- .nns_reg_scalar_logical(factor.2.dummy, "factor.2.dummy")
-  # A plain numeric vector is the single numeric predictor "x", as
-  # data.frame(x = x) below names it; building that data frame was most of the
-  # encoding time for short series. Plain numeric points are its values.
-  if (is.numeric(x) && is.null(dim(x)) && is.null(oldClass(x)) &&
-      length(x) && all(is.finite(x)) &&
-      (is.null(point.est) ||
-         (is.numeric(point.est) && is.null(dim(point.est)) &&
-            is.null(oldClass(point.est))))) {
-    point.matrix <- NULL
-    if (!is.null(point.est)) {
-      if (any(!is.finite(point.est))) {
-        stop("[point.est] predictor 'x' must contain only finite numeric values.",
-             call. = FALSE)
-      }
-      point.matrix <- matrix(as.numeric(point.est), ncol = 1L,
-                             dimnames = list(NULL, "x"))
-    }
-    return(list(
-      x = matrix(as.numeric(x), ncol = 1L, dimnames = list(NULL, "x")),
-      point.est = point.matrix,
-      raw.names = "x",
-      encoded.names = "x",
-      metadata = list(list(name = "x", categorical = FALSE, levels = NULL))
-    ))
-  }
-  train <- .nns_reg_as_frame(x)
-  points <- .nns_reg_prepare_points(point.est, names(train))
-  
-  train.parts <- list()
-  point.parts <- if (is.null(points)) NULL else list()
-  meta <- vector("list", ncol(train))
-  
-  for (j in seq_along(train)) {
-    nm <- names(train)[j]
-    z <- train[[j]]
-    zp <- if (is.null(points)) NULL else points[[j]]
-    
-    categorical <- is.factor(z) || is.character(z) || is.logical(z)
-    
-    if (categorical) {
-      # A factor's declared levels are part of its training support even when
-      # a resampled fold or subset has no row at one of them; sorting the
-      # unordered levels keeps the encoding independent of level order.
-      levels.train <- if (is.ordered(z)) levels(z) else
-        if (is.factor(z)) sort(levels(z)) else sort(unique(as.character(z)))
-      values.train <- as.character(z)
-      if (anyNA(values.train)) {
-        stop(sprintf("Predictor '%s' contains missing values.", nm), call. = FALSE)
-      }
-      if (!is.null(zp)) {
-        values.point <- as.character(zp)
-        if (anyNA(values.point)) {
-          stop(sprintf("[point.est] predictor '%s' contains missing values.", nm),
-               call. = FALSE)
-        }
-        unseen <- setdiff(unique(values.point), levels.train)
-        if (length(unseen)) {
-          stop(sprintf("[point.est] predictor '%s' contains unseen level(s): %s",
-                       nm, paste(unseen, collapse = ", ")), call. = FALSE)
-        }
-      } else {
-        values.point <- NULL
-      }
-      
-      if (factor.2.dummy) {
-        tr <- outer(values.train, levels.train, FUN = function(a, b) as.numeric(a == b))
-        if (is.null(dim(tr))) tr <- matrix(tr, nrow = length(values.train),
-                                           ncol = length(levels.train))
-        colnames(tr) <- paste0(nm, "_", make.names(levels.train, unique = TRUE))
-        train.parts[[length(train.parts) + 1L]] <- tr
-        
-        if (!is.null(points)) {
-          pt <- outer(values.point, levels.train, FUN = function(a, b) as.numeric(a == b))
-          if (is.null(dim(pt))) pt <- matrix(pt, nrow = length(values.point),
-                                             ncol = length(levels.train))
-          colnames(pt) <- colnames(tr)
-          point.parts[[length(point.parts) + 1L]] <- pt
-        }
-      } else {
-        tr <- matrix(match(values.train, levels.train), ncol = 1L,
-                     dimnames = list(NULL, nm))
-        train.parts[[length(train.parts) + 1L]] <- tr
-        if (!is.null(points)) {
-          pt <- matrix(match(values.point, levels.train), ncol = 1L,
-                       dimnames = list(NULL, nm))
-          point.parts[[length(point.parts) + 1L]] <- pt
-        }
-      }
-      
-      meta[[j]] <- list(name = nm, categorical = TRUE, levels = levels.train)
-    } else {
-      tr <- suppressWarnings(as.numeric(z))
-      if (length(tr) != length(z) || any(!is.finite(tr))) {
-        stop(sprintf("Predictor '%s' must contain only finite numeric values.", nm),
-             call. = FALSE)
-      }
-      tr <- matrix(tr, ncol = 1L, dimnames = list(NULL, nm))
-      train.parts[[length(train.parts) + 1L]] <- tr
-      
-      if (!is.null(points)) {
-        pt <- if (is.factor(zp) || is.character(zp)) {
-          suppressWarnings(as.numeric(as.character(zp)))
-        } else {
-          suppressWarnings(as.numeric(zp))
-        }
-        if (length(pt) != length(zp) || any(!is.finite(pt))) {
-          stop(sprintf("[point.est] predictor '%s' must contain only finite numeric values.",
-                       nm), call. = FALSE)
-        }
-        pt <- matrix(pt, ncol = 1L, dimnames = list(NULL, nm))
-        point.parts[[length(point.parts) + 1L]] <- pt
-      }
-      meta[[j]] <- list(name = nm, categorical = FALSE, levels = NULL)
-    }
-  }
-  
-  x.matrix <- do.call(cbind, train.parts)
-  storage.mode(x.matrix) <- "double"
-  point.matrix <- if (is.null(points)) NULL else do.call(cbind, point.parts)
-  if (!is.null(point.matrix)) storage.mode(point.matrix) <- "double"
-  
-  list(
-    x = x.matrix,
-    point.est = point.matrix,
-    raw.names = names(train),
-    encoded.names = colnames(x.matrix),
-    metadata = meta
-  )
+.nns_reg_predictor_names <- function(predictors, fields) {
+  make.unique(c(fields, predictors))[-seq_along(fields)]
 }
 
 .nns_reg_reduce_value <- function(z, noise.reduction, is.class = FALSE) {
@@ -462,8 +270,8 @@
   actual.order <- NA_integer_
   
   if (identical(order, "max")) {
-    split.y <- split(y, x)
-    rx <- as.numeric(names(split.y))
+    rx <- sort(unique(as.numeric(x)))
+    split.y <- split(y, match(x, rx))
     ry <- unname(vapply(split.y, reducer, numeric(1L)))
     actual.order <- as.integer(length(rx))
   } else {
@@ -489,15 +297,11 @@
     rx <- rx[o]
     ry <- ry[o]
   }
-  # Equal x values (after the character rounding split() applies) share one
-  # reduced point.
   merge.ties <- function() {
-    groups <- split(ry, rx)
-    rx <<- as.numeric(names(groups))
+    keys <- unique(as.numeric(rx))
+    groups <- split(ry, match(rx, keys))
+    rx <<- keys
     ry <<- unname(vapply(groups, reducer, numeric(1L)))
-    o <- order(rx, method = "radix")
-    rx <<- rx[o]
-    ry <<- ry[o]
   }
   if (anyDuplicated(rx)) merge.ties()
 
@@ -545,6 +349,74 @@
             row.names = c(NA_integer_, -length(columns[[1L]])))
 }
 
+# Boundary trend for extrapolation ---------------------------------------------
+#
+# Beyond the regression points the piecewise-linear fit continues along a
+# boundary trend, anchored at the boundary regression point:
+#
+#   right: y_hat = y[n] + (x_out - x[n]) * upper.slope
+#   left:  y_hat = y[1] + (x_out - x[1]) * lower.slope
+#
+# so the extension meets the fitted function at both boundaries. Each boundary
+# slope is the rise over the run of the regression segments nearest that
+# boundary, sum(dy) / sum(dx) over the selected segments, which is the
+# horizontal-span-weighted average of their slopes. This restores the
+# multiple-segment (two-coefficient) extrapolation of NNS <= 13.0, which
+# averaged the last / first two *distinct* coefficients. Here segments are
+# taken by their proximity to the boundary, so equal slopes on separate
+# segments both count.
+#
+# Starting at the boundary and moving inward, a segment is skipped when its
+# rise or run is not finite, or when its run is not numerically resolvable at
+# the scale of the coordinates: dx <= 64 * eps * max(max|x|, max(x) - min(x)).
+# Regression points that close are the same location up to rounding (for
+# example a partition centre one ulp from the training extreme), and their
+# rise would otherwise be divided by ~1e-16. The search stops after
+# .nns_reg_boundary_segments usable segments; one usable segment gives its own
+# slope, and none (or a non-finite aggregate) gives a zero slope.
+#
+# These boundary trends are used only beyond the regression points. Inside
+# them the fit interpolates, and the derivative table keeps every segment's
+# own local slope, however short the segment.
+#
+# NNS-python's nns._reg_engine implements the same estimator.
+.nns_reg_boundary_segments <- 2L
+
+.nns_reg_boundary_tolerance <- function(x) {
+  scale <- max(abs(x))
+  span <- x[length(x)] - x[1L]
+  if (is.finite(span) && span > scale) scale <- span
+  64 * .Machine$double.eps * scale
+}
+
+# x must be sorted and finite, as regression points are. The rises and runs
+# are accumulated nearest segment first with plain double additions, so the
+# result does not depend on long-double sum() and matches NNS-python exactly.
+.nns_reg_boundary_slope <- function(x, y, side = c("lower", "upper"),
+                                    segments = .nns_reg_boundary_segments,
+                                    tol = .nns_reg_boundary_tolerance(x)) {
+  side <- match.arg(side)
+  n <- length(x)
+  if (n < 2L) return(0)
+  idx <- if (side == "upper") (n - 1L):1L else seq_len(n - 1L)
+  rise <- 0
+  run <- 0
+  used <- 0L
+  for (i in idx) {
+    dx <- x[i + 1L] - x[i]
+    dy <- y[i + 1L] - y[i]
+    if (is.finite(dx) && is.finite(dy) && dx > tol) {
+      rise <- rise + dy
+      run <- run + dx
+      used <- used + 1L
+      if (used >= segments) break
+    }
+  }
+  if (!used) return(0)
+  slope <- rise / run
+  if (is.finite(slope)) slope else 0
+}
+
 .nns_reg_predict_univariate <- function(xout, rp, smooth = FALSE,
                                         is.class = FALSE,
                                         class.values = NULL,
@@ -563,12 +435,12 @@
     left <- xout < min(rp$x)
     right <- xout > max(rp$x)
     if (any(left)) {
-      slope <- (rp$y[2L] - rp$y[1L]) / (rp$x[2L] - rp$x[1L])
+      slope <- .nns_reg_boundary_slope(rp$x, rp$y, "lower")
       pred[left] <- rp$y[1L] + (xout[left] - rp$x[1L]) * slope
     }
     if (any(right)) {
       n <- nrow(rp)
-      slope <- (rp$y[n] - rp$y[n - 1L]) / (rp$x[n] - rp$x[n - 1L])
+      slope <- .nns_reg_boundary_slope(rp$x, rp$y, "upper")
       pred[right] <- rp$y[n] + (xout[right] - rp$x[n]) * slope
     }
   }
@@ -706,11 +578,13 @@
   coef
 }
 
-.nns_reg_dimreduce <- function(x, point.est, y, dim.red.method, tau, threshold) {
+.nns_reg_dimreduce <- function(x, point.est, y, dim.red.method, tau, threshold,
+                               stack.index = FALSE) {
   coef <- .nns_reg_dimred_coefficients(x, y, dim.red.method, tau, threshold)
   mins <- apply(x, 2L, min)
   maxs <- apply(x, 2L, max)
   ranges <- maxs - mins
+  if (stack.index) ranges[!is.finite(ranges) | ranges == 0] <- 1
   
   normalize <- function(m) {
     out <- matrix(0.5, nrow = nrow(m), ncol = ncol(m),
@@ -784,23 +658,25 @@
 #' @param residual.plot logical; \code{TRUE} (default) To plot \code{y.hat} and \code{Y}.
 #' @param confidence.interval numeric [0, 1]; \code{NULL} (default) Plots the associated confidence interval with the estimate and adds \code{conf.int.pos} / \code{conf.int.neg} to \code{Fitted.xy}.  The intervals are global: they are built from the type-8 quantiles of the in-sample residuals (no per-segment standard errors are returned).  Also applies the same level for the prediction intervals.
 #' @param threshold  numeric [0, 1]; \code{(threshold = 0)} (default) Sets the threshold for dimension reduction of independent variables when \code{(dim.red.method)} is not \code{NULL}. Predictors whose coefficient magnitude is below \code{threshold} are dropped; \code{NULL} or \code{NA} means 0. For classification, a vector with one cutoff per class (named by class, or in class order) applies each cutoff to that class's index, as \link{NNS.stack} can report in \code{NNS.dim.red.threshold}.
-#' @param n.best integer; \code{NULL} (default) Sets the number of nearest regression points to use in weighting for multivariate regression at \code{floor((1 - D) * sqrt(nrow(x)))} (at least 1, at most the number of regression points), where D averages the copula summaries with response y and -y so the smoothing choice is unchanged by response reflection.  \code{(n.best = "all")} will select and weight all generated regression points.  Analogous to \code{k} in a
-#' \code{k Nearest Neighbors} algorithm.  Different values of \code{n.best} are tested using cross-validation in \link{NNS.stack}. \code{NA} selects the default, as \code{NULL} does.
+#' @param n.best integer; \code{NULL} (default) Sets the number of nearest regression points to use in weighting for multivariate regression at \code{floor((1 - D) * sqrt(R))}, where R is the number of regression points (at least 1), and D averages the copula summaries with response y and -y so the smoothing choice is unchanged by response reflection. For classification, D is the mean over predictors of each predictor's strongest dependence with a class indicator.  \code{(n.best = "all")} will select and weight all generated regression points.  Analogous to \code{k} in a
+#' \code{k Nearest Neighbors} algorithm. In multivariate regression with \code{n.best = 1}, ties at the nearest distance return the \link{NNS.gravity} of the tied regression-point responses. Different values of \code{n.best} are tested using cross-validation in \link{NNS.stack}. \code{NA} selects the default, as \code{NULL} does.
 #' @param smooth logical; \code{FALSE} (default) Applies a smoothing spline instead of local linear fit to regression points.
-#' @param noise.reduction the method of determining regression points options: ("mean", "median", "mode", "off"); In low signal:noise situations,\code{(noise.reduction = "mean")}  uses means for \link{NNS.dep} restricted partitions, \code{(noise.reduction = "median")} uses medians instead of means for \link{NNS.dep} restricted partitions, while \code{(noise.reduction = "mode")}  uses modes instead of means for \link{NNS.dep} restricted partitions.  \code{(noise.reduction = "off")} uses an overall central tendency measure for partitions.
-#' @param dist options:(NULL, "NNS", "L1", "L2", "FACTOR") the method of distance calculation. \code{dist = NULL} is the default and selects the native blended NNS distance, \eqn{sum(abs(z) + z^2)}, over range-normalized coordinates. \code{dist = "NNS"} is an explicit alias for the default. \code{dist = "L2"} selects Euclidean distance; \code{dist = "L1"} selects Manhattan distance; \code{dist = "FACTOR"} uses a frequency.
-#' @param ncores integer; value specifying the number of cores to be used in the parallelized  procedure. If NULL (default), the number of cores to be used is equal to the number of cores of the machine - 1 for multivariate regression predictions large enough to repay them, and one otherwise.  The estimates do not depend on the number of cores.
+#' @param noise.reduction the method of determining regression points options: ("mean", "median", "mode", "off"); In low signal:noise situations,\code{(noise.reduction = "mean")}  uses means for \link{NNS.dep} restricted partitions, \code{(noise.reduction = "median")} uses medians instead of means for \link{NNS.dep} restricted partitions, while \code{(noise.reduction = "mode")}  uses modes instead of means for \link{NNS.dep} restricted partitions.  In regression, \code{(noise.reduction = "off")} uses \link{NNS.gravity} for partition centres.
+#' @param dist options:(NULL, "NNS", "L1", "L2", "FACTOR") the method of distance calculation. \code{dist = NULL} is the default and selects the native blended NNS distance, \eqn{sum(abs(z) + z^2)}, over range-normalized coordinates. \code{dist = "NNS"} is an explicit alias for the default. \code{dist = "L2"} selects Euclidean distance; \code{dist = "L1"} selects Manhattan distance; \code{dist = "FACTOR"} uses the proportion of encoded predictor columns that differ.
+#' @param ncores Integer thread count for multivariate predictions. With \code{NULL} (default), small predictions use one thread. Large predictions use one fewer than the available cores (at least one), capped by any thread limit set with \code{RcppParallel::setThreadOptions()}. With the optional TinyThread backend, parallel predictions use its session thread count or, if unset, its hardware default. The estimates do not depend on the number of threads.
 #' @param multivariate.call Internal argument for multivariate regressions.
 #' @param point.only Internal argument for abbreviated output.
-#' @return UNIVARIATE REGRESSION RETURNS THE FOLLOWING VALUES:
+#' @return Univariate and dimension reduction regression return the following values:
 #' \itemize{
 #'  \item{\code{"R2"}} is squared Pearson correlation between fitted and observed responses (Racine--Hastie goodness of fit), or fitted classification accuracy;
 #'
 #'  \item{\code{"SE"}} returns the overall standard error of the estimate between \code{y} and \code{y.hat};
 #'
-#'  \item{\code{"Prediction.Accuracy"}} returns the proportion of fitted class decisions equal to the observed class;
+#'  \item{\code{"Prediction.Accuracy"}} and \code{class.levels} are \code{NULL} for regression;
 #'
-#'  \item{\code{"derivative"}} for the coefficient of the \code{x} and its applicable range;
+#'  \item{\code{"equation"}} gives the synthetic predictor coefficients in dimension reduction. Its last row gives the denominator, the number of nonzero coefficients. \code{x.star} gives the synthetic predictor for the training rows. Both fields are \code{NULL} for a single encoded predictor column;
+#'
+#'  \item{\code{"derivative"}} for the coefficient of the \code{x} and its applicable range: the local slope of each regression segment, not the boundary trend used for extrapolation (see Details);
 #'
 #'  \item{\code{"Point.est"}} for the predicted value generated;
 #'  
@@ -808,17 +684,17 @@
 #'  
 #'  \item{\code{"regression.points"}} provides the points used in the regression equation for the given order of partitions;
 #'
-#'  \item{\code{"Fitted.xy"}} returns a \code{data.frame} of \code{x}, \code{y}, \code{y.hat}, \code{resid}, \code{NNS.ID}, \code{gradient};
+#'  \item{\code{"Fitted.xy"}} returns a \code{data.frame} of \code{x}, \code{y}, \code{y.hat}, \code{NNS.ID}, \code{gradient} and \code{residuals}. With \code{confidence.interval} it also contains \code{conf.int.neg} and \code{conf.int.pos};
 #' }
 #'
 #'
-#' MULTIVARIATE REGRESSION RETURNS THE FOLLOWING VALUES:
+#' Full multivariate regression returns the following values:
 #' \itemize{
 #'  \item{\code{"R2"}} is squared Pearson correlation between fitted and observed responses (Racine--Hastie goodness of fit), or fitted classification accuracy;
 #'
-#'  \item{\code{"equation"}} returns the numerator of the synthetic X* dimension reduction equation as a \code{data.frame} consisting of regressor and its coefficient.  Denominator is the number of non-zero coefficients (\code{abs(coefficient) > 0}), returned in last row of \code{equation} \code{data.frame}.
+#'  \item{\code{"n.best"}} gives the nominal number of nearest regression points. With \code{n.best = 1}, all points tied at the nearest distance contribute;
 #'
-#'  \item{\code{"x.star"}} returns the synthetic X* as a vector;
+#'  \item{\code{"dist"}} gives the distance method;
 #'
 #'  \item{\code{"rhs.partitions"}} returns the partition points for each regressor \code{x};
 #'
@@ -828,17 +704,30 @@
 #'  
 #'  \item{\code{"pred.int"}} lower and upper prediction intervals for the \code{"Point.est"} returned using the \code{"confidence.interval"} provided;
 #'
-#'  \item{\code{"Fitted.xy"}} returns a \code{data.frame} of the regressors, \code{y}, \code{y.hat}, \code{NNS.ID} and \code{residuals} for full multivariate regression, or of the synthetic \code{x}, \code{y}, \code{y.hat}, \code{NNS.ID}, \code{gradient} and \code{residuals} for dimension reduction regression.  \code{confidence.interval} adds \code{conf.int.neg} and \code{conf.int.pos}.
+#'  \item{\code{"Fitted.xy"}} returns a \code{data.frame} of the regressors, \code{y}, \code{y.hat}, \code{NNS.ID} and \code{residuals}.  \code{confidence.interval} adds \code{conf.int.neg} and \code{conf.int.pos}.
 #' }
+#'
+#' For classification, \code{R2} and \code{Prediction.Accuracy} give fitted accuracy.
+#' \code{Fitted} and \code{Fitted.xy} contain the same table of predictors, observed and fitted classes, \code{NNS.ID} and errors. \code{NNS.ID} is the cell ID in full classification and the training row index in reduced classification.
+#' \code{Fitted.probabilities} and \code{Point.probabilities} give class probabilities for training and prediction rows.
+#' \code{class.levels} and \code{class.values} map labels to output values. \code{Point.est} gives predicted classes.
+#' \code{Prediction.set} gives a set for each prediction row when \code{confidence.interval} is supplied.
+#' Without prediction rows, \code{Point.est}, \code{Point.probabilities} and \code{Prediction.set} are \code{NULL}.
+#' \code{SE}, \code{x.star}, \code{derivative} and \code{pred.int} are \code{NULL}.
+#' In the full classifier, \code{RPM} and \code{regression.points} give the cell centres, \code{RPM.probabilities} their class frequencies,
+#' \code{rhs.partitions} the partition boundaries and \code{n.best} the nominal neighbour count. Neighbour weighting includes all cells tied at the cutoff. With a single continuous predictor, the classifier interpolates cell probabilities regardless of \code{n.best}. Here \code{equation} is \code{NULL}.
+#' With dimension reduction, \code{equation} contains one equation per class, the cell and partition fields are \code{NULL} and \code{n.best} is \code{NA}.
+#'
+#' With \code{point.only = TRUE}, fitted tables, fitted probabilities and fit statistics are \code{NULL}.
 #'
 #' @details
 #' For regression, \code{R2} measures association between fitted and observed responses: it is \eqn{cor(y, \hat y)^2}, with the package's finite constant-vector convention. It is not \eqn{1-SSE/SST}; a biased or incorrectly scaled prediction can have \code{R2 = 1}. Evaluate held-out prediction errors for predictive accuracy.
 #' 
 #' The default partition order combines a finite-partition dependence score with the average of the duplicated-predictor copula score under both response orientations. This complexity heuristic is invariant to reflecting the response; the underlying directional dependence and copula definitions are unchanged. A supplied order bypasses this heuristic.
 #' 
-#' Univariate regression linearly interpolates the selected regression points and extends the first or last segment beyond their range (unless a smoothing spline is requested). Endpoint slopes can be unstable with sparse or noisy boundary points. Multivariate distance weighting is a weighted average of regression-point responses, so it does not automatically continue a trend outside the training support. Neither construction supplies a general extrapolation guarantee. With the default \code{n.best = NULL}, purely categorical predictors use exact observed joint cells, and an unobserved joint combination uses its nearest cells. An explicit \code{n.best} weights that many nearest cells, as for numeric predictors. A declared factor level with no training rows is accepted in \code{point.est} and is placed by the same distance rule. A coordinate with exactly two observed values retains both terminal cells, including a dummy column in a mixed design. Other finite-order numeric coordinates retain interval cells; \code{order = "max"} uses exact joint support.
+#' Univariate regression linearly interpolates the selected regression points. Beyond them (unless a smoothing spline is requested) it extends a boundary trend from the boundary regression point, \eqn{\hat y = y_n + (x - x_n) b_{upper}}{yhat = y[n] + (x - x[n]) * b.upper} on the right and \eqn{\hat y = y_1 + (x - x_1) b_{lower}}{yhat = y[1] + (x - x[1]) * b.lower} on the left, so the extension meets the fitted function at both boundaries. Each boundary slope is the rise over the run of the two regression segments nearest that boundary, \eqn{b = \sum \Delta y / \sum \Delta x}{b = sum(diff(y)) / sum(diff(x))}, which is the horizontal-span-weighted average of their slopes (for two adjacent segments, the slope of the chord through the outer three regression points); equal slopes on separate segments both count. Moving inward from the boundary, segments whose rise or run is not finite, or whose run is at most \code{64 * .Machine$double.eps * max(max(abs(x)), diff(range(x)))} over the regression-point coordinates (a numerically indistinguishable pair of points, such as a partition centre one ulp from the training extreme), are skipped. One usable segment supplies its own slope; none gives a constant extension. The \code{derivative} table and the \code{gradient} column report each segment's own local slope inside the regression points, which can be extreme on a very short segment; the boundary trend is a separate estimate used only outside them. Extrapolation extends the fitted boundary trend into a region without data: it has no general accuracy guarantee and its error grows with the distance from the support. Multivariate distance weighting is a weighted average of regression-point responses, so it does not automatically continue a trend outside the training support. With the default \code{n.best = NULL}, purely categorical predictors use exact observed joint cells, and an unobserved joint combination uses its nearest cells. An explicit \code{n.best} weights that many nearest cells, as for numeric predictors. A declared factor level with no training rows is accepted in \code{point.est} and is placed by the same distance rule. A coordinate with exactly two observed values retains both terminal cells, including a dummy column in a mixed design. Other finite-order numeric coordinates retain interval cells; \code{order = "max"} uses exact joint support.
 #' 
-#' Classification forms an indicator for each observed class, retains the empirical class frequencies in each predictor cell, and interpolates or distance-weights those probability vectors. Class labels never enter numeric interpolation. \code{Point.probabilities}, \code{Fitted.probabilities}, and \code{RPM.probabilities} expose the corresponding vectors. Tied class decisions follow first appearance in the training response. Factor and character responses retain numeric output codes with \code{class.levels}; numeric responses retain their supplied values. For dimension reduction, one signed NNS index is fitted per class indicator, and the resulting probabilities are normalized across classes; \code{equation} is then a list indexed by class. \code{confidence.interval} returns \code{Prediction.set}, the smallest leading set of classes attaining the requested estimated probability mass. These are descriptive probability sets, not calibrated coverage guarantees; nominal classes have no numeric prediction interval.
+#' Classification forms an indicator for each observed class, retains the empirical class frequencies in each predictor cell, and interpolates or distance-weights those probability vectors. Class labels never enter numeric interpolation. \code{Point.probabilities}, \code{Fitted.probabilities}, and \code{RPM.probabilities} expose the corresponding vectors. Tied class decisions follow first appearance in the training response. Factor and character responses return one-based numeric codes for the labels in \code{class.levels}. Factor labels follow their declared order. Character labels are sorted. Numeric and logical responses retain their supplied values. For dimension reduction, one signed NNS index is fitted per class indicator, and the resulting probabilities are normalized across classes; \code{equation} is then a list indexed by class. \code{confidence.interval} returns \code{Prediction.set}, the smallest leading set of classes attaining the requested estimated probability mass. These are descriptive probability sets, not calibrated coverage guarantees; nominal classes have no numeric prediction interval.
 #'
 #' @note
 #' \itemize{
@@ -896,7 +785,7 @@
 #'
 #' ## To call fitted values:
 #' x <- rnorm(100) ; y <- rnorm(100)
-#' NNS.reg(x, y)$Fitted
+#' NNS.reg(x, y)$Fitted.xy
 #'
 #' ## To call partial derivative (univariate regression only):
 #' NNS.reg(x, y)$derivative
@@ -945,15 +834,16 @@ NNS.reg <- function(x, y,
   confidence.interval <- .nns_reg_validate_ci(confidence.interval)
   if (!plot) residual.plot <- FALSE
   
-  y <- .nns_reg_response_vector(y)
+  y <- .nns_response_vector(y)
   if (length(y) < 2L) stop("[y] must contain at least two observations.", call. = FALSE)
   if (anyNA(y)) stop("[y] contains missing values.", call. = FALSE)
   
-  task <- .nns_reg_type(type, y)
+  task <- .nns_reg_response(y, type)
   y.numeric <- task$y
   if (any(!is.finite(y.numeric))) stop("[y] must contain finite values.", call. = FALSE)
   
-  encoded <- .nns_reg_encode_predictors(x, point.est, factor.2.dummy)
+  encoded <- .nns_reg_encode_predictors(x, point.est, factor.2.dummy,
+                                        if (is.numeric(dim.red.method)) names(dim.red.method))
   if (nrow(encoded$x) != length(y.numeric)) {
     stop(sprintf("[x] has %d rows but [y] has %d values.",
                  nrow(encoded$x), length(y.numeric)), call. = FALSE)
@@ -1007,7 +897,7 @@ NNS.reg <- function(x, y,
                   "per class applies to classification."), call. = FALSE)
     }
     dr <- .nns_reg_dimreduce(encoded$x, encoded$point.est, y.numeric,
-                             dim.red.method, tau, threshold)
+                             dim.red.method, tau, threshold, encoded$stack.index)
     ux <- dr$x.star
     up <- dr$point.star
     synthetic.x.equation <- dr$equation

@@ -16,7 +16,7 @@ set.seed(42)
 y <- rnorm(3000)
 mu <- mean(y)
 L2 <- LPM(2, mu, y); U2 <- UPM(2, mu, y)
-cat(sprintf("LPM2 + UPM2 = %.6f vs var(y)=%.6f\n", (L2+U2)*(length(y) / (length(y) - 1)), var(y)))
+cat(sprintf("Bessel-adjusted sum of second partial moments = %.6f vs var(y) = %.6f\n", (L2+U2)*(length(y) / (length(y) - 1)), var(y)))
 
 # Empirical CDF via LPM.ratio(0, t, x)
 for (t in c(-1,0,1)) {
@@ -102,22 +102,23 @@ y = rnorm(1000, mean = 1, sd = 1)
 NNS.SS(x, y)
 
 ## ----stochsuperiorityci, echo=TRUE, eval=FALSE--------------------------------
+# set.seed(123)
 # NNS.SS(x, y, confidence.interval = TRUE, reps = 999, ci = 0.95)[1:5]
 # 
-# $p_gt
-# [1] 0.233915
-# 
-# $p_tie
-# [1] 0
-# 
-# $p_star
-# [1] 0.233915
-# 
-# $lower
-# [1] 0.2105631
-# 
-# $upper
-# [1] 0.2537789
+# #> $p_gt
+# #> [1] 0.233915
+# #>
+# #> $p_tie
+# #> [1] 0
+# #>
+# #> $p_star
+# #> [1] 0.233915
+# #>
+# #> $lower
+# #> [1] 0.2191905
+# #>
+# #> $upper
+# #> [1] 0.2587136
 
 ## ----stochsuperioritydiscrete, echo=TRUE--------------------------------------
 set.seed(123)
