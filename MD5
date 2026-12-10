@@ -1,4 +1,4 @@
-31e33451169a621d26a1b9a2aefb5891 *DESCRIPTION
+1707f71efc692b059af82beba693eed8 *DESCRIPTION
 4153782a708f9be1272b356bff5758c5 *NAMESPACE
 ee0ff40183ed6cb3d24f66b9ba509513 *R/ANOVA.R
 ef5f0ac92b92b94458e195e190bd2f72 *R/ARMA.R
@@ -151,7 +151,8 @@ ec239f35f025eaff15b8f219b4520f5a *src/partial_moments.h
 ecef6115ac5fb872f19510dc272978b5 *src/partial_moments_rcpp.h
 68a65c2fb23cad8946f02280367fafcb *src/stoch_sup.cpp
 6f446e94d8e61035de22cc6c3af556e5 *tests/testthat.R
-6f489f6412306f8e5f7d8e68396f304d *tests/testthat/Rplots.pdf
+0fdb8237899b15c95915572fb033c1b8 *tests/testthat/Rplots.pdf
+fdb072defc98c9c28388b773db79bcc3 *tests/testthat/fixtures/boundary-extrapolation-parity.csv
 a3ad8730bfe10ad0596f4db763277eff *tests/testthat/helper-stack-parity.R
 47b8e527c863ec4e1244d37e077d0ad0 *tests/testthat/test-anova-grand-mean-medians.R
 6750a9fc0f6dee13dd186c55949e2cec *tests/testthat/test-anova-median-ties.R
@@ -170,6 +171,7 @@ e9ceb54bea11fce57d1a397bb66fa225 *tests/testthat/test-arma-predint-paths.R
 ed9214793c136a954c044143fd72d72f *tests/testthat/test-boost-plots.R
 1c622776e54582c50e2025afc057e5d3 *tests/testthat/test-boost-stack-label-scale.R
 ce77292825ee5d448d5f1637bb94f93c *tests/testthat/test-boost-threshold.R
+338638419c4c05dbfbc6faef95235a2b *tests/testthat/test-boundary-extrapolation.R
 8e2b8782914b42d69873a61016e5201d *tests/testthat/test-caus-null-and-lags.R
 35c022a8401ce8d988593635cb464d1d *tests/testthat/test-caus-redesign.R
 5bf155e04da87310efd7d29777f2b7cb *tests/testthat/test-cdf-moments-var.R
@@ -201,7 +203,8 @@ d515148ff83e844e65dce7e669a8ee27 *tests/testthat/test-mreg-1d-fast-path-ranges.R
 c92f0713c63adf7c868f60b25cbf5a2f *tests/testthat/test-mreg-path-native.R
 b87b557d11689a5765f14c8184a86959 *tests/testthat/test-mreg-setup-native.R
 8ddc01ef4e8649105fb59cc8afa05b47 *tests/testthat/test-native-kernel-fixes.R
-7e4f6e254e318ee47225a57e70c05772 *tests/testthat/test-native-nns-distance-default.R
+cafeef0d51af512a8bf89485e87fcb0b *tests/testthat/test-native-nns-distance-default.R
+7c254ced4dd472aa46070ff1ecab7eb0 *tests/testthat/test-nonfinite-inputs.R
 9813181976eab583fd260c580147deb3 *tests/testthat/test-omega-order-label.R
 115ac809111e9a80f0a55f7a90d6d686 *tests/testthat/test-optim-pi-from-returned-model.R
 1cffab2429d98f3042fa06271ab1d0ce *tests/testthat/test-part-reg.R
