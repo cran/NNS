@@ -1,8 +1,8 @@
 Package: NNS
 Type: Package
 Title: Nonlinear Nonparametric Statistics
-Version: 14.3
-Date: 2026-12-10
+Version: 14.3.1
+Date: 2026-12-11
 Authors@R: c(
   person("Fred", "Viole", role=c("aut","cre"), email="ovvo.open.source@gmail.com"),
   person("Roberto", "Spadim", role="ctb"),
@@ -23,9 +23,9 @@ Config/testthat/edition: 3
 RoxygenNote: 7.2.3
 Encoding: UTF-8
 NeedsCompilation: yes
-Packaged: 2026-12-10 13:48:24 UTC; fredv
+Packaged: 2026-12-11 02:47:01 UTC; fredv
 Author: Fred Viole [aut, cre],
   Roberto Spadim [ctb],
   Rasheed Khoshnaw [ctb]
 Repository: CRAN
-Date/Publication: 2026-12-10 19:40:15 UTC
+Date/Publication: 2026-12-12 08:20:22 UTC
